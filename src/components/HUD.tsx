@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { BuildingType, GameState, PlayerState, Resource } from '../types';
-import { BUILDING_COSTS, RESOURCE_ART, VICTORY_POINTS } from '../types';
+import { BANK_RATE, BUILDING_COSTS, RESOURCE_ART, VICTORY_POINTS } from '../types';
 import { PRODUCTION, victoryPoints } from '../rules';
+import { Avatar } from './Avatar';
 import { Dice } from './Dice';
 
 const RESOURCES: Resource[] = ['wood', 'grain', 'stone', 'ore', 'livestock'];
@@ -11,7 +12,9 @@ function PlayerPanel({ state, player }: { state: GameState; player: PlayerState 
   const vp = victoryPoints(state.board, player.id);
   return (
     <div className={`hud__player hud__player--${player.id}${active ? ' hud__player--active' : ''}`}>
-      <div className="hud__name">{player.name}</div>
+      <div className="hud__name">
+        <Avatar player={player.id} /> {player.name}
+      </div>
       <div className="hud__resources">
         {RESOURCES.map((r) => (
           <span key={r} className="hud__res" title={r}>
@@ -39,9 +42,10 @@ interface HUDProps {
   onNewGame: () => void;
   onRoll: () => void;
   onEndTurn: () => void;
+  onTrade: () => void;
 }
 
-export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn }: HUDProps) {
+export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn, onTrade }: HUDProps) {
   const phaseLabel =
     state.phase === 'setup'
       ? 'Setup'
@@ -71,6 +75,15 @@ export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn }: HUDProps) 
             </button>
             <button type="button" className="hud__btn" disabled={!canEnd} onClick={onEndTurn}>
               End turn
+            </button>
+            <button
+              type="button"
+              className={`hud__btn${state.pendingOffer ? ' hud__btn--notif' : ''}`}
+              onClick={onTrade}
+              title={state.pendingOffer ? 'The AI has an offer for you' : 'Trade at the market and with the AI'}
+            >
+              Trade
+              {state.pendingOffer && <span className="hud__dot" aria-label="the AI has an offer waiting" />}
             </button>
           </div>
         )}
@@ -129,6 +142,12 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
               <p>
                 Buildings must touch your existing ones. Farm: {costText('farm')}. Manor (+1★):{' '}
                 {costText('manor')}. Castle (+2★): {costText('castle')}.
+              </p>
+              <p>
+                <b>Trade:</b> the Market swaps any {BANK_RATE} resources for 1 of your choice. You can also negotiate with
+                the AI — it weighs your offer against its building plans, sells what it sits on in surplus, guards
+                what it is short on, and sometimes counter-offers. Its own offers leak its plans: whatever it dangles
+                is what it does not need.
               </p>
               <p>
                 First to {VICTORY_POINTS}★ (manor +1, castle +2) wins the realm.

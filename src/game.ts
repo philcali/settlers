@@ -6,13 +6,16 @@ import type {
   PlayerId,
   PlayerState,
   Resource,
+  TradeOffer,
 } from './types';
-import { BUILDING_COSTS, coordKey } from './types';
+import { BUILDING_COSTS, RESOURCES, BANK_RATE, coordKey } from './types';
 import { generateBoard } from './board';
 import { draw, newDeck } from './deck';
 import { mulberry32 } from './rng';
 import { applyCard, cardName, describeCard } from './cards';
 import { canBuild, canUpgrade, checkWinner, moveBandit, robberSteal, robberTargets, rollYields } from './rules';
+import { evaluateAiTrade } from './ai';
+import { canPay, executeOffer, fmtSide, offerCount, sanitizeSide } from './trade';
 
 const STARTER: Partial<Record<Resource, number>> = { wood: 2, stone: 1, grain: 1 };
 
@@ -40,6 +43,8 @@ export function createGame(seed: number): GameState {
     reveal: null,
     aiPlayedCard: false,
     robberPending: null,
+    pendingOffer: null,
+    aiOfferedTrade: false,
   };
 }
 
@@ -216,6 +221,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
         },
         robberPending: null,
         aiPlayedCard: false,
+        aiOfferedTrade: false,
         message: next === 'ai' ? 'AI is taking its turn…' : 'Your turn — roll the dice!',
         log: pushLog(base, next, 'drew a card'),
       };
@@ -285,6 +291,99 @@ export function reduce(state: GameState, action: GameAction): GameState {
         turnPhase: 'build',
         message: `Rolled ${value} (${individual[0]}+${individual[1]}) — ${desc}.`,
         log: pushLog(state, state.currentPlayer, `rolled ${value} (${individual[0]}+${individual[1]})`),
+      };
+    }
+
+    case 'BANK_TRADE': {
+      if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
+      const give = sanitizeSide(action.give);
+      if (offerCount(give) !== BANK_RATE) return state;
+      if (!canPay(state.players[action.player], give)) return state;
+      const resources = { ...state.players[action.player].resources };
+      for (const r of RESOURCES) resources[r] -= give[r] ?? 0;
+      resources[action.receive] += 1;
+      const who = action.player === 'human' ? 'You' : 'The AI';
+      return {
+        ...state,
+        players: { ...state.players, [action.player]: { ...state.players[action.player], resources } },
+        message: `${who} traded at the market: ${fmtSide(give)} → 1 ${action.receive}.`,
+        log: pushLog(state, action.player, `market trade: ${fmtSide(give)} → 1 ${action.receive}`),
+      };
+    }
+
+    case 'PROPOSE_TRADE': {
+      if (state.phase !== 'playing') return state;
+      const offer: TradeOffer = {
+        from: action.player,
+        give: sanitizeSide(action.offer.give),
+        receive: sanitizeSide(action.offer.receive),
+      };
+
+      if (action.player === 'human') {
+        if (state.currentPlayer !== 'human') return state;
+        if (!canPay(state.players.human, offer.give)) {
+          return { ...state, message: 'You cannot afford that offer.' };
+        }
+        const v = evaluateAiTrade(state, offer);
+        if (v.verdict === 'accept') {
+          const next = executeOffer(state, offer);
+          return {
+            ...next,
+            message: `Trade struck — you gave ${fmtSide(offer.give)} and received ${fmtSide(offer.receive)}.`,
+            log: pushLog(state, 'human', `traded with the AI: ${fmtSide(offer.give)} → ${fmtSide(offer.receive)}`),
+          };
+        }
+        if (v.verdict === 'counter') {
+          return {
+            ...state,
+            pendingOffer: v.counter ?? null,
+            message: `The AI counters: ${v.reason}.`,
+            log: pushLog(state, 'human', `proposed a trade; the AI countered with ${fmtSide(v.counter?.receive ?? {})}`),
+          };
+        }
+        return {
+          ...state,
+          message: `The AI refuses — ${v.reason}.`,
+          log: pushLog(state, 'human', `proposed a trade; the AI refused (${v.reason})`),
+        };
+      }
+
+      // The AI dangles an offer; the human answers it on their own turn.
+      if (state.currentPlayer !== 'ai' || state.aiOfferedTrade) return state;
+      return {
+        ...state,
+        pendingOffer: offer,
+        aiOfferedTrade: true,
+        message: `The AI offers ${fmtSide(offer.give)} for ${fmtSide(offer.receive)} — answer it from the Trade panel.`,
+        log: pushLog(state, 'ai', `offers ${fmtSide(offer.give)} for ${fmtSide(offer.receive)}`),
+      };
+    }
+
+    case 'RESPOND_TRADE': {
+      if (state.phase !== 'playing' || state.currentPlayer !== 'human') return state;
+      const offer = state.pendingOffer;
+      if (!offer || offer.from !== 'ai') return state;
+      if (!action.accept) {
+        return {
+          ...state,
+          pendingOffer: null,
+          message: 'You decline the AI’s offer.',
+          log: pushLog(state, 'human', 'declined the AI’s offer'),
+        };
+      }
+      // Accepting re-checks both purses: stockpiles may have moved since the offer was made.
+      if (!canPay(state.players.ai, offer.give) || !canPay(state.players.human, offer.receive)) {
+        const why = !canPay(state.players.ai, offer.give)
+          ? 'The AI reneges — its stockpile changed before you could accept.'
+          : 'You cannot pay your side of the offer.';
+        return { ...state, pendingOffer: null, message: why, log: pushLog(state, null, 'an offer fell through') };
+      }
+      const next = executeOffer(state, offer);
+      return {
+        ...next,
+        pendingOffer: null,
+        message: `Trade struck — you received ${fmtSide(offer.give)} and gave ${fmtSide(offer.receive)}.`,
+        log: pushLog(state, 'human', `accepted the AI’s offer: ${fmtSide(offer.receive)} → ${fmtSide(offer.give)}`),
       };
     }
 

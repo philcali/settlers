@@ -1,9 +1,11 @@
 # Settlers of the Realm 🏰
 
 A two-player hex board game in the spirit of Catan. Place your farms, roll
-the dice, play cards, and outbuild your opponent — first to **10 victory
-points** takes the realm. The AI opponent builds, blocks your best tiles
-with the bandit, and plays cards with intent.
+the dice, play cards, negotiate trades, and outbuild your opponent — first to
+**10 victory points** takes the realm. The AI opponent builds, blocks your best
+tiles with the bandit, plays cards with intent, and haggles with you over
+resources: it sells what it sits on in surplus, guards what it lacks, and
+dangles deals of its own when it smells an opportunity.
 
 Play it: **https://philcali.github.io/settlers/** (or run locally — see below)
 
@@ -16,9 +18,13 @@ Play it: **https://philcali.github.io/settlers/** (or run locally — see below)
 - Roll a **7**: steal one of the opponent's resources, then *you* place the
   bandit on one of their tiles (Catan-style)
 - AI opponent: token-aware building/upgrading, targeted robber, card play
+- **Trade**: bank market at 3:1, plus negotiation with the AI — propose any
+  deal and the AI evaluates it by its marginal need (sells surplus, guards
+  shortages, may counter with a deal of its own); the AI also proposes trades
+  to *you* on its turn, so watch what it stockpiles
 - Victory overlay + play-again
 - Installable **PWA** with offline support (add to home screen on your phone)
-- 70 tests, strict TypeScript, deterministic seeded reducer (no state libs)
+- 94 tests, strict TypeScript, deterministic seeded reducer (no state libs)
 
 ## Local development
 
@@ -38,8 +44,9 @@ npm run preview    # serve the production build
   injected via a `seed` field and `mulberry32`, so games are reproducible
   and testable.
 - **`src/ai.ts`** — decision function over state (returns the next action).
+- **`src/trade.ts`** — pure trade helpers (offer sanitizing, affordability, execution).
 - **`src/cards.ts`** — card effects, also pure.
-- **`src/components/`** — thin React views (HexBoard, HUD, Hand, BuildBar, Dice, VictoryOverlay).
+- **`src/components/`** — thin React views (HexBoard, HUD, Hand, BuildBar, Dice, TradePanel, VictoryOverlay).
 - **`src/styles.css`** — hand-rolled CSS, responsive down to phone widths.
 
 ## Deployment

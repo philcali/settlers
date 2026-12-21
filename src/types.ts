@@ -57,6 +57,18 @@ export interface PlayerState {
   hand: Card[];
 }
 
+// --- Trade ---
+
+/**
+ * An offer between the two players, always written from the proposer's point of
+ * view: `give` is what the proposer hands over, `receive` what they ask for.
+ */
+export interface TradeOffer {
+  from: PlayerId;
+  give: Partial<Record<Resource, number>>;
+  receive: Partial<Record<Resource, number>>;
+}
+
 // --- Game state ---
 
 export interface DiceState {
@@ -97,6 +109,10 @@ export interface GameState {
   aiPlayedCard: boolean;
   /** Who still has to place the bandit after rolling a 7 (null when nobody does). */
   robberPending: PlayerId | null;
+  /** The AI's latest offer awaiting the human's answer (null when none is pending). */
+  pendingOffer: TradeOffer | null;
+  /** Set when the AI has already proposed a trade this turn (AI proposes at most one). */
+  aiOfferedTrade: boolean;
 }
 
 // --- Actions ---
@@ -116,6 +132,12 @@ export type GameAction =
   | { type: 'ROLL_DICE'; value: number; individual: [number, number]; seed: number }
   /** Places the bandit (after a 7) onto one of the roller's legal tiles. */
   | { type: 'MOVE_BANDIT'; player: PlayerId; tileKey: string }
+  /** Bank trade: hand over exactly BANK_RATE resources, receive one of any kind. */
+  | { type: 'BANK_TRADE'; player: PlayerId; give: Partial<Record<Resource, number>>; receive: Resource }
+  /** Propose a trade. player='human' → the AI answers at once; player='ai' → the offer waits for the human. */
+  | { type: 'PROPOSE_TRADE'; player: PlayerId; offer: TradeOffer }
+  /** The human answers the AI's pending offer. */
+  | { type: 'RESPOND_TRADE'; player: PlayerId; accept: boolean }
   | { type: 'SET_MESSAGE'; message: string | null };
 
 // --- Static game data ---
@@ -141,6 +163,9 @@ export const BUILDING_POINTS: Record<BuildingType, number> = {
   manor: 1,
   castle: 2,
 };
+
+/** Bank trades: hand over exactly this many resources (any mix) to receive one of your choice. */
+export const BANK_RATE = 3;
 
 export const VICTORY_POINTS = 10;
 

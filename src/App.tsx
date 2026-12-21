@@ -2,12 +2,14 @@ import { useEffect, useReducer, useState } from 'react';
 import { createGame, reduce } from './game';
 import { aiDecide } from './ai';
 import { buildTargets, robberTargets } from './rules';
-import type { BuildingType } from './types';
+import type { BuildingType, Resource, TradeOffer } from './types';
 import { coordKey } from './types';
+import type { Side } from './trade';
 import { BuildBar } from './components/BuildBar';
 import { Hand } from './components/Hand';
 import { HexBoard } from './components/HexBoard';
 import { HUD } from './components/HUD';
+import { TradePanel } from './components/TradePanel';
 import { VictoryOverlay } from './components/VictoryOverlay';
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -17,10 +19,12 @@ export default function App() {
   const [rolling, setRolling] = useState(false);
   const [flash, setFlash] = useState<string[]>([]);
   const [buildMode, setBuildMode] = useState<BuildingType | null>(null);
+  const [tradeOpen, setTradeOpen] = useState(false);
 
-  // Drop build mode when the turn passes or the game restarts
+  // Drop build mode / trade panel when the turn passes or the game restarts
   useEffect(() => {
     setBuildMode(null);
+    setTradeOpen(false);
   }, [state.currentPlayer, state.phase]);
 
   // AI setup: place its farms after a short beat
@@ -129,6 +133,13 @@ export default function App() {
     });
   };
 
+  const handleBankTrade = (give: Side, receive: Resource) =>
+    dispatch({ type: 'BANK_TRADE', player: 'human', give, receive });
+
+  const handlePropose = (offer: TradeOffer) => dispatch({ type: 'PROPOSE_TRADE', player: 'human', offer });
+
+  const handleRespond = (accept: boolean) => dispatch({ type: 'RESPOND_TRADE', player: 'human', accept });
+
   const robberActive = state.phase === 'playing' && state.robberPending === 'human';
   const targets = robberActive
     ? robberTargets(state, 'human')
@@ -144,6 +155,7 @@ export default function App() {
         onNewGame={() => dispatch({ type: 'NEW_GAME', seed: randomSeed() })}
         onRoll={handleRoll}
         onEndTurn={() => dispatch({ type: 'ADVANCE_TURN', seed: randomSeed() })}
+        onTrade={() => setTradeOpen(true)}
       />
       <main className="app__board">
         <HexBoard
@@ -156,6 +168,15 @@ export default function App() {
       </main>
       {state.phase === 'playing' && <BuildBar state={state} mode={buildMode} onMode={handleBuildMode} />}
       <Hand state={state} onPlayCard={handlePlayCard} />
+      {tradeOpen && (
+        <TradePanel
+          state={state}
+          onClose={() => setTradeOpen(false)}
+          onBankTrade={handleBankTrade}
+          onPropose={handlePropose}
+          onRespond={handleRespond}
+        />
+      )}
       <VictoryOverlay state={state} onPlayAgain={() => dispatch({ type: 'NEW_GAME', seed: randomSeed() })} />
     </div>
   );
