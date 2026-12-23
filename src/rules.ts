@@ -115,9 +115,9 @@ export function buildTargets(state: GameState, player: PlayerId, mode: BuildingT
     .map((t) => coordKey(t.coord));
 }
 
-/** Passive defense of a tile: its building's garrison, plus 1 while the bandit sits on it, plus any fortification bonus. */
+/** Passive defense of a tile: its building's garrison, plus 1 while the bandit sits on it, plus deployed units. */
 export const garrisonOf = (t: Tile): number =>
-  t.building ? GARRISON[t.building.type] + (t.hasBandit ? 1 : 0) + t.garrisonBonus : 0;
+  t.building ? GARRISON[t.building.type] + (t.hasBandit ? 1 : 0) + t.deployed : 0;
 
 /** Enemy-occupied tiles touching one of `player`'s buildings — the legal invasion targets. */
 export function invadeTargets(state: GameState, player: PlayerId): string[] {
@@ -132,12 +132,25 @@ export function invadeTargets(state: GameState, player: PlayerId): string[] {
     .map((t) => coordKey(t.coord));
 }
 
-/** The player's own tiles that can still absorb a fortification (bonus below the cap). */
-export function fortifyTargets(state: GameState, player: PlayerId): string[] {
+/** The player's own tiles that can still absorb a forward deployment (deployed below the cap of 2). */
+export function deployTargets(state: GameState, player: PlayerId): string[] {
   if (state.phase !== 'playing') return [];
   return state.board
-    .filter((t) => t.building?.owner === player && t.garrisonBonus < 2)
+    .filter((t) => t.building?.owner === player && t.deployed < 2)
     .map((t) => coordKey(t.coord));
+}
+
+/** Enemy tiles the player can attack right now: adjacent to their buildings, with at least `need` of the player's units deployed alongside. */
+export function attackableTargets(state: GameState, player: PlayerId, need: number): string[] {
+  if (state.phase !== 'playing') return [];
+  return invadeTargets(state, player).filter((key) => {
+    const tile = state.board.find((t) => coordKey(t.coord) === key)!;
+    const staged = state.board.reduce(
+      (sum, o) => sum + (o.building?.owner === player && isAdjacent(o.coord, tile.coord) ? o.deployed : 0),
+      0,
+    );
+    return staged >= need;
+  });
 }
 
 export function canUpgrade(state: GameState, player: PlayerId, tileKey: string, to: BuildingType): boolean {

@@ -1,6 +1,6 @@
 import type { BuildingType, Card, GameAction, GameState, PlayerId, Resource, TradeOffer } from './types';
 import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCES, coordKey } from './types';
-import { PRODUCTION, buildTargets, fortifyTargets, garrisonOf, invadeTargets, isAdjacent, robberTargets } from './rules';
+import { PRODUCTION, attackableTargets, buildTargets, deployTargets, garrisonOf, invadeTargets, isAdjacent, robberTargets } from './rules';
 import { canPay, fmtSide, sanitizeSide } from './trade';
 
 /** Number of two-dice combinations that hit each token (6/8 best, 2/12 worst). */
@@ -61,26 +61,30 @@ export function pickAiCard(state: GameState): Card | null {
 
 /**
  * Raise a unit when the purse allows RECRUIT_COST, the per-turn cap (one per owned
- * building) still has room, and the standing army is still small (≤ 4).
+ * building) still has room, and the AI's total army (reserve + deployed) is still
+ * small (< 6). The old reserve-only check let deployed troops accumulate without
+ * bound; the total cap keeps the AI's war pressure comparable to earlier builds.
  */
 export function aiWantsRecruit(state: GameState): boolean {
   const p = state.players.ai;
   if ((Object.entries(RECRUIT_COST) as [Resource, number][]).some(([r, n]) => p.resources[r] < n)) return false;
   const owned = state.board.filter((t) => t.building?.owner === 'ai').length;
   if (p.recruitedThisTurn >= owned) return false;
-  return p.units < 4;
+  const deployed = state.board.reduce((n, t) => n + (t.building?.owner === 'ai' ? t.deployed : 0), 0);
+  return p.units + deployed < 6;
 }
 
 /**
- * Invasion plan: commit against the most valuable enemy building whose garrison a
- * 1d6 can beat with odds ≥ 2/3 (garrison ≤ 3). Among such targets prefer the
- * highest VP swing (castle > manor > farm), then the weakest garrison. Null when
- * the AI has no units, already invaded this turn, or no target is that cheap.
+ * Invasion plan: commit a staged unit against the most valuable enemy building whose
+ * garrison a 1d6 can beat with odds ≥ 2/3 (garrison ≤ 3). Invasion requires staging —
+ * at least one of the AI's units must already sit deployed on a tile adjacent to the
+ * target — so reserve alone is not enough. Among such targets prefer the highest VP
+ * swing (castle > manor > farm), then the weakest garrison. Null when the AI already
+ * invaded this turn or no target is that cheap.
  */
 export function aiInvasionTarget(state: GameState): string | null {
-  const p = state.players.ai;
-  if (p.units <= 0 || state.aiInvaded) return null;
-  const targets = invadeTargets(state, 'ai').filter((key) => {
+  if (state.aiInvaded) return null;
+  const targets = attackableTargets(state, 'ai', 1).filter((key) => {
     const tile = state.board.find((t) => coordKey(t.coord) === key)!;
     return garrisonOf(tile) <= 3;
   });
@@ -96,14 +100,12 @@ export function aiInvasionTarget(state: GameState): string | null {
 }
 
 /**
- * Onslaught plan: with ≥3 units in the field, raze the strongest adjacent enemy
- * building — a 1d6 can't beat a garrison of 4+ reliably, but three committed units
- * smash it outright. Highest garrison first, then the richest prize.
+ * Onslaught plan: with ≥3 units staged alongside a target, raze the strongest adjacent
+ * enemy building — a 1d6 can't beat a garrison of 4+ reliably, but three committed
+ * units smash it outright. Highest garrison first, then the richest prize.
  */
 export function aiWantsOnslaught(state: GameState): string | null {
-  const p = state.players.ai;
-  if (p.units < 3) return null;
-  const targets = invadeTargets(state, 'ai').filter((key) => {
+  const targets = attackableTargets(state, 'ai', 3).filter((key) => {
     const tile = state.board.find((t) => coordKey(t.coord) === key)!;
     return garrisonOf(tile) >= 4;
   });
@@ -119,17 +121,19 @@ export function aiWantsOnslaught(state: GameState): string | null {
 }
 
 /**
- * Defensive fortify (#6): with a standing army (≥2 units) and no profitable invasion
- * on the table, shore up the most threatened own tile — the exposed one the human
- * can reach with the richest production behind it.
+ * Forward deployment: with units in reserve and no profitable invasion on the table,
+ * station troops on the most threatened own tile — the exposed one the human can
+ * reach with the richest production behind it. Threatened tiles double as staging
+ * grounds for the AI's own invasions of adjacent human buildings, so this policy
+ * quietly feeds the war machine: deploy now, invade next turn.
  */
-export function aiWantsFortify(state: GameState): string | null {
+export function aiWantsDeploy(state: GameState): string | null {
   const p = state.players.ai;
-  if (p.units < 2) return null;
+  if (p.units < 1) return null;
   if (aiInvasionTarget(state) !== null) return null;
-  // Only tiles the human can actually invade are worth shoring up.
+  // Only tiles the human can actually invade are worth stationing troops on.
   const threatened = new Set(invadeTargets(state, 'human'));
-  const candidates = fortifyTargets(state, 'ai').filter((key) => threatened.has(key));
+  const candidates = deployTargets(state, 'ai').filter((key) => threatened.has(key));
   if (candidates.length === 0) return null;
   return [...candidates].sort((a, b) => {
     const ta = state.board.find((t) => coordKey(t.coord) === a)!;
@@ -137,7 +141,7 @@ export function aiWantsFortify(state: GameState): string | null {
     const pa = BUILDING_POINTS[ta.building!.type];
     const pb = BUILDING_POINTS[tb.building!.type];
     if (pb !== pa) return pb - pa;
-    // Same value: fortify the weakest link first — it needs the boost most.
+    // Same value: deploy to the weakest link first — it needs the boost most.
     return garrisonOf(ta) - garrisonOf(tb);
   })[0]!;
 }
@@ -174,11 +178,11 @@ export function aiDecide(state: GameState): GameAction | null {
   const invade = aiInvasionTarget(state);
   if (invade) return { type: 'INVADE', player: 'ai', tileKey: invade, seed: 0 };
 
-  // Overwhelm an entrenched target, or shore up exposed buildings when war stalls.
+  // Overwhelm an entrenched target, or forward-deploy when war stalls.
   const raze = aiWantsOnslaught(state);
   if (raze) return { type: 'ONSLAUGHT', player: 'ai', tileKey: raze };
-  const fort = aiWantsFortify(state);
-  if (fort) return { type: 'FORTIFY', player: 'ai', tileKey: fort };
+  const dep = aiWantsDeploy(state);
+  if (dep) return { type: 'DEPLOY', player: 'ai', tileKey: dep };
 
   // Dangle a trade: sell what it sits on in surplus, ask for what it lacks (at most once per turn).
   const proposal = aiTradeProposal(state);

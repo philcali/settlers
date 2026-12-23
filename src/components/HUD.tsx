@@ -28,8 +28,11 @@ function PlayerPanel({ state, player }: { state: GameState; player: PlayerState 
           <img src={`${import.meta.env.BASE_URL}assets/cards/back.png`} alt="hand" />
           <b>{player.hand.length}</b>
         </span>
-        <span className="hud__stat" title="units in the field">
+        <span className="hud__stat" title="reserve pool — recruited, not yet deployed">
           ⚔<b>{player.units}</b>
+        </span>
+        <span className="hud__stat" title="units deployed on your tiles (+1 garrison each)">
+          🛡<b>{state.board.reduce((n, t) => n + (t.building?.owner === player.id ? t.deployed : 0), 0)}</b>
         </span>
         <span className="hud__stat hud__vp" title="victory points (need 10)">
           ★<b>{vp}</b>
@@ -147,11 +150,13 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
                 {costText('manor')}. Castle (+2★): {costText('castle')}.
               </p>
               <p>
-                <b>Army:</b> recruit a unit for 1 ore + 1 wood (at most one per building you own, per turn). Invade an
-                adjacent enemy tile: a 1d6 roll must meet or beat its garrison (farm 1, manor 2, castle 3, +1 while the
-                bandit sits there). Win and the building is yours; lose and the unit falls. Fortify spends a unit for a
-                permanent +1 garrison on one of your tiles (max +2); an Onslaught spends three units to raze an adjacent
-                enemy building outright — no roll, no mercy.
+                <b>Army:</b> recruit a unit for 1 ore + 1 wood (at most one per building you own, per turn) — recruits
+                join your reserve pool. Deploy teleports a reserve unit onto one of your buildings (max 2 per tile):
+                each deployed unit adds +1 to that tile&apos;s garrison and stages it for war. Invade spends one staged
+                unit from a tile touching the target: a 1d6 roll must meet or beat its garrison (farm 1, manor 2,
+                castle 3, +1 while the bandit sits there). Win and the building is yours, its stationed units wiped
+                out; lose and the unit falls. An Onslaught spends three staged units to raze an adjacent enemy building
+                outright — no roll, no mercy.
               </p>
               <p>
                 <b>Trade:</b> the Market swaps any {BANK_RATE} resources for 1 of your choice. You can also negotiate with

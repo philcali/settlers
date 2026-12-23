@@ -139,9 +139,9 @@ describe('bestRobberTile', () => {
     const s: GameState = {
       ...fullSetup(),
       board: [
-        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'farm', owner: 'human' }, hasBandit: false, garrisonBonus: 0 },
-        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor', owner: 'human' }, hasBandit: false, garrisonBonus: 0 },
-        { coord: { q: 2, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'castle', owner: 'human' }, hasBandit: false, garrisonBonus: 0 },
+        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'farm', owner: 'human' }, hasBandit: false, deployed: 0 },
+        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor', owner: 'human' }, hasBandit: false, deployed: 0 },
+        { coord: { q: 2, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'castle', owner: 'human' }, hasBandit: false, deployed: 0 },
       ],
     };
     // farm@6 → 5×1=5, manor@4 → 3×2=6, castle@2 → 1×3=3
@@ -155,9 +155,9 @@ describe('bestTile', () => {
     const s: GameState = {
       ...fullSetup(),
       board: [
-        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 2, building: null, hasBandit: false, garrisonBonus: 0 },
-        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 6, building: null, hasBandit: false, garrisonBonus: 0 },
-        { coord: { q: 2, r: 0 }, province: 'mine', numberToken: 9, building: null, hasBandit: false, garrisonBonus: 0 },
+        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 2, building: null, hasBandit: false, deployed: 0 },
+        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 6, building: null, hasBandit: false, deployed: 0 },
+        { coord: { q: 2, r: 0 }, province: 'mine', numberToken: 9, building: null, hasBandit: false, deployed: 0 },
       ],
     };
     expect(bestTile(s, ['0,0', '1,0', '2,0'])).toBe('1,0');

@@ -12,14 +12,14 @@ const mkTile = (
   owner: PlayerId | null,
   bandit = false,
   buildingType: BuildingType = 'farm',
-  bonus = 0,
+  deployed = 0,
 ): Tile => ({
   coord: { q: 0, r: 0 },
   province,
   numberToken: token,
   building: owner ? { type: buildingType, owner } : null,
   hasBandit: bandit,
-  garrisonBonus: bonus,
+  deployed,
 });
 
 describe('canAfford', () => {

@@ -6,19 +6,21 @@ import type {
   PlayerId,
   PlayerState,
   Resource,
+  Tile,
   TradeOffer,
 } from './types';
-import { BUILDING_COSTS, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey } from './types';
+import { BUILDING_COSTS, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey, keyToCoord } from './types';
 import { generateBoard } from './board';
 import { draw, newDeck } from './deck';
 import { mulberry32 } from './rng';
 import { applyCard, cardName, describeCard } from './cards';
 import {
+  attackableTargets,
   canBuild,
   canUpgrade,
   checkWinner,
   garrisonOf,
-  invadeTargets,
+  isAdjacent,
   moveBandit,
   robberSteal,
   robberTargets,
@@ -28,6 +30,24 @@ import { evaluateAiTrade } from './ai';
 import { canPay, executeOffer, fmtSide, offerCount, sanitizeSide } from './trade';
 
 const STARTER: Partial<Record<Resource, number>> = { wood: 2, stone: 1, grain: 1 };
+
+/**
+ * Remove `n` deployed units from the player's own tiles adjacent to `aroundKey` — the
+ * staged troops that "move into the fight." Returns null when fewer than `n` are staged.
+ */
+function consumeDeployed(board: Tile[], player: PlayerId, aroundKey: string, n: number): Tile[] | null {
+  const around = keyToCoord(aroundKey);
+  let left = n;
+  const next = board.map((t) => {
+    if (left > 0 && t.building?.owner === player && t.deployed > 0 && isAdjacent(t.coord, around)) {
+      const take = Math.min(t.deployed, left);
+      left -= take;
+      return { ...t, deployed: t.deployed - take };
+    }
+    return t;
+  });
+  return left === 0 ? next : null;
+}
 
 export function createGame(seed: number): GameState {
   const rng = mulberry32(seed);
@@ -422,21 +442,26 @@ export function reduce(state: GameState, action: GameAction): GameState {
 
     case 'INVADE': {
       if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
-      const p = state.players[action.player];
-      if (p.units <= 0) return state;
-      if (!invadeTargets(state, action.player).includes(action.tileKey)) return state;
+      // Requires staging: at least one of your units must already be deployed on a tile
+      // adjacent to the target. The deployed unit is consumed either way — it either
+      // takes the tile or falls to the garrison.
+      if (!attackableTargets(state, action.player, 1).includes(action.tileKey)) return state;
+      const staged = consumeDeployed(state.board, action.player, action.tileKey, 1)!;
       const roll = 1 + Math.floor(mulberry32(action.seed)() * 6);
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
       const g = garrisonOf(tile);
       const you = action.player === 'human';
       const next: GameState = {
         ...state,
-        players: { ...state.players, [action.player]: { ...p, units: p.units - 1 } },
+        board: staged,
         aiInvaded: action.player === 'ai' ? true : state.aiInvaded,
       };
       if (roll >= g) {
-        const board = state.board.map((t) =>
-          coordKey(t.coord) === action.tileKey ? { ...t, building: { ...t.building!, owner: action.player } } : t,
+        // Capture: the owner flips and the tile's stationed units are wiped out.
+        const board = staged.map((t) =>
+          coordKey(t.coord) === action.tileKey
+            ? { ...t, building: { ...t.building!, owner: action.player }, deployed: 0 }
+            : t,
         );
         const winner = checkWinner({ ...state, board });
         return {
@@ -463,14 +488,14 @@ export function reduce(state: GameState, action: GameAction): GameState {
       };
     }
 
-    case 'FORTIFY': {
+    case 'DEPLOY': {
       if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
       const p = state.players[action.player];
       if (p.units <= 0) return state;
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey);
-      if (!tile?.building || tile.building.owner !== action.player || tile.garrisonBonus >= 2) return state;
+      if (!tile?.building || tile.building.owner !== action.player || tile.deployed >= 2) return state;
       const board = state.board.map((t) =>
-        coordKey(t.coord) === action.tileKey ? { ...t, garrisonBonus: t.garrisonBonus + 1 } : t,
+        coordKey(t.coord) === action.tileKey ? { ...t, deployed: t.deployed + 1 } : t,
       );
       const you = action.player === 'human';
       return {
@@ -478,30 +503,30 @@ export function reduce(state: GameState, action: GameAction): GameState {
         board,
         players: { ...state.players, [action.player]: { ...p, units: p.units - 1 } },
         message: you
-          ? `You fortify your ${tile.building.type} — garrison now ${garrisonOf(tile) + 1}.`
-          : `The AI fortifies a ${tile.building.type}.`,
-        log: pushLog(state, action.player, `fortified ${action.tileKey}`),
+          ? `You deploy a unit to your ${tile.building.type} — garrison now ${garrisonOf(tile) + 1}.`
+          : `The AI deploys a unit to its ${tile.building.type}.`,
+        log: pushLog(state, action.player, `deployed a unit to ${action.tileKey}`),
       };
     }
 
     case 'ONSLAUGHT': {
       if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
-      const p = state.players[action.player];
-      if (p.units < 3) return state;
-      if (!invadeTargets(state, action.player).includes(action.tileKey)) return state;
+      // Requires staging: three of your units must already be deployed on tiles adjacent
+      // to the target. All three are spent razing the building.
+      if (!attackableTargets(state, action.player, 3).includes(action.tileKey)) return state;
+      const staged = consumeDeployed(state.board, action.player, action.tileKey, 3)!;
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
-      const board = state.board.map((t) =>
-        coordKey(t.coord) === action.tileKey ? { ...t, building: null } : t,
+      const board = staged.map((t) =>
+        coordKey(t.coord) === action.tileKey ? { ...t, building: null, deployed: 0 } : t,
       );
       const you = action.player === 'human';
       return {
         ...state,
         board,
-        players: { ...state.players, [action.player]: { ...p, units: p.units - 3 } },
         message: you
-          ? `Your unit razes the ${tile.building!.type}! The tile lies empty.`
-          : `The AI razes your ${tile.building!.type}.`,
-        log: pushLog(state, action.player, `razed ${action.tileKey} (3 units)`),
+          ? `Your vanguard razes the ${tile.building!.type}! The tile lies empty.`
+          : `The AI's vanguard razes your ${tile.building!.type}.`,
+        log: pushLog(state, action.player, `razed ${action.tileKey} (3 deployed units)`),
       };
     }
 

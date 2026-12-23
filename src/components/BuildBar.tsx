@@ -1,6 +1,6 @@
 import type { BuildingType, GameState, Resource, WarMode } from '../types';
 import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCE_ART } from '../types';
-import { buildTargets, fortifyTargets, invadeTargets, PRODUCTION } from '../rules';
+import { attackableTargets, buildTargets, deployTargets, PRODUCTION } from '../rules';
 import { canPay } from '../trade';
 
 const BUILD_INFO: Record<BuildingType, { hint: string }> = {
@@ -31,9 +31,9 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
   const p = state.players.human;
   const owned = state.board.filter((t) => t.building?.owner === 'human').length;
   const canRecruit = myTurn && canPay(p, RECRUIT_COST) && p.recruitedThisTurn < owned;
-  const canInvade = myTurn && p.units > 0 && invadeTargets(state, 'human').length > 0;
-  const canFortify = myTurn && p.units > 0 && fortifyTargets(state, 'human').length > 0;
-  const canRaze = myTurn && p.units >= 3 && invadeTargets(state, 'human').length > 0;
+  const canInvade = myTurn && attackableTargets(state, 'human', 1).length > 0;
+  const canDeploy = myTurn && p.units > 0 && deployTargets(state, 'human').length > 0;
+  const canRaze = myTurn && attackableTargets(state, 'human', 3).length > 0;
   return (
     <div className="buildbar">
       {ORDER.map((b) => {
@@ -69,7 +69,7 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
         type="button"
         className="buildbar__btn"
         disabled={!canRecruit}
-        title={canRecruit ? 'Raise a unit for the invasion' : 'no recruitment right now'}
+        title={canRecruit ? 'Raise a reserve unit' : 'no recruitment right now'}
         onClick={onRecruit}
       >
         <span className="buildbar__name">
@@ -88,37 +88,37 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
         type="button"
         className={`buildbar__btn${warMode === 'invade' ? ' buildbar__btn--active' : ''}`}
         disabled={!canInvade}
-        title={canInvade ? 'Tap a glowing enemy tile to commit a unit' : 'no invasion targets right now'}
+        title={canInvade ? 'Tap a glowing enemy tile to commit a staged unit' : 'no staged units beside an enemy building'}
         onClick={() => onWarMode(warMode === 'invade' ? null : 'invade')}
       >
         <span className="buildbar__name">
           Invade <span className="buildbar__prod">⚔{p.units}</span>
         </span>
-        <span className="buildbar__cost">garrison: farm 1 · manor 2 · castle 3</span>
+        <span className="buildbar__cost">1 staged unit → capture</span>
       </button>
       <button
         type="button"
-        className={`buildbar__btn${warMode === 'fortify' ? ' buildbar__btn--active' : ''}`}
-        disabled={!canFortify}
-        title={canFortify ? 'Tap one of your glowing buildings: 1 unit → +1 garrison (max +2)' : 'no buildings to fortify right now'}
-        onClick={() => onWarMode(warMode === 'fortify' ? null : 'fortify')}
+        className={`buildbar__btn${warMode === 'deploy' ? ' buildbar__btn--active' : ''}`}
+        disabled={!canDeploy}
+        title={canDeploy ? 'Tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2 per tile)' : 'no reserve units to deploy'}
+        onClick={() => onWarMode(warMode === 'deploy' ? null : 'deploy')}
       >
         <span className="buildbar__name">
-          Fortify <span className="buildbar__prod">⚔{p.units}</span>
+          Deploy <span className="buildbar__prod">⚔{p.units}</span>
         </span>
-        <span className="buildbar__cost">1 unit → +1 garrison</span>
+        <span className="buildbar__cost">1 reserve unit → +1 garrison</span>
       </button>
       <button
         type="button"
         className={`buildbar__btn${warMode === 'onslaught' ? ' buildbar__btn--active' : ''}`}
         disabled={!canRaze}
-        title={canRaze ? 'Tap a glowing enemy building to raze it' : 'need 3 units and an adjacent enemy building'}
+        title={canRaze ? 'Tap a glowing enemy building to raze it' : 'need 3 staged units beside an enemy building'}
         onClick={() => onWarMode(warMode === 'onslaught' ? null : 'onslaught')}
       >
         <span className="buildbar__name">
           Raze <span className="buildbar__prod">⚔{p.units}</span>
         </span>
-        <span className="buildbar__cost">3 units → destroy a building</span>
+        <span className="buildbar__cost">3 staged units → destroy a building</span>
       </button>
     </div>
   );

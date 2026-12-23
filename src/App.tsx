@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { createGame, reduce } from './game';
 import { aiDecide } from './ai';
-import { buildTargets, fortifyTargets, invadeTargets, robberTargets } from './rules';
+import { attackableTargets, buildTargets, deployTargets, robberTargets } from './rules';
 import type { BuildingType, Resource, TradeOffer, WarMode } from './types';
 import { coordKey } from './types';
 import type { Side } from './trade';
@@ -123,7 +123,7 @@ export default function App() {
     }
     if (warMode && state.phase === 'playing' && state.currentPlayer === 'human') {
       if (warMode === 'invade') dispatch({ type: 'INVADE', player: 'human', tileKey: key, seed: randomSeed() });
-      else if (warMode === 'fortify') dispatch({ type: 'FORTIFY', player: 'human', tileKey: key });
+      else if (warMode === 'deploy') dispatch({ type: 'DEPLOY', player: 'human', tileKey: key });
       else dispatch({ type: 'ONSLAUGHT', player: 'human', tileKey: key });
       setWarMode(null);
       return;
@@ -149,9 +149,9 @@ export default function App() {
   const handleRecruit = () => dispatch({ type: 'RECRUIT', player: 'human' });
 
   const WAR_MESSAGES: Record<WarMode, string> = {
-    invade: 'Invade mode — tap a glowing enemy tile to commit a unit.',
-    fortify: 'Fortify mode — tap one of your glowing buildings: 1 unit → +1 garrison (max +2).',
-    onslaught: 'Onslaught mode — tap a glowing enemy building to raze it (3 units).',
+    invade: 'Invade mode — tap a glowing enemy tile to commit a staged unit.',
+    deploy: 'Deploy mode — tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2).',
+    onslaught: 'Onslaught mode — tap a glowing enemy building to raze it (3 staged units).',
   };
 
   const handleWarMode = (mode: WarMode | null) => {
@@ -174,13 +174,15 @@ export default function App() {
   const warActive = warMode !== null && state.phase === 'playing' && state.currentPlayer === 'human';
   const targets = robberActive
     ? robberTargets(state, 'human')
-    : warActive && warMode !== 'fortify'
-      ? invadeTargets(state, 'human')
-      : warActive && warMode === 'fortify'
-        ? fortifyTargets(state, 'human')
-        : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
-          ? buildTargets(state, 'human', buildMode)
-          : [];
+    : warActive && warMode === 'invade'
+      ? attackableTargets(state, 'human', 1)
+      : warActive && warMode === 'onslaught'
+        ? attackableTargets(state, 'human', 3)
+        : warActive && warMode === 'deploy'
+          ? deployTargets(state, 'human')
+          : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
+            ? buildTargets(state, 'human', buildMode)
+            : [];
 
   return (
     <div className="app">
