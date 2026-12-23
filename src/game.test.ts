@@ -14,7 +14,7 @@ describe('createGame', () => {
     const banditTiles = s.board.filter((t) => t.hasBandit);
     expect(banditTiles).toHaveLength(1);
     expect(banditTiles[0]!.province).toBe('desert');
-    expect(s.deck.cards).toHaveLength(92);
+    expect(s.deck.cards).toHaveLength(104);
     expect(s.players.human.resources).toEqual({ wood: 0, stone: 0, grain: 0, ore: 0, livestock: 0 });
     expect(s.placementsLeft).toEqual({ human: 2, ai: 2 });
   });
@@ -31,7 +31,7 @@ describe('setup flow', () => {
     expect(s.players.ai.resources).toMatchObject({ wood: 2, stone: 1, grain: 1 });
     expect(s.players.human.hand).toHaveLength(2);
     expect(s.players.ai.hand).toHaveLength(2);
-    expect(s.deck.cards).toHaveLength(88);
+    expect(s.deck.cards).toHaveLength(100);
   });
 
   it('ignores invalid placements', () => {
@@ -86,7 +86,7 @@ describe('DRAW_CARDS', () => {
     const s = fullSetup();
     const s2 = reduce(s, { type: 'DRAW_CARDS', player: 'human', count: 4, seed: 1 });
     expect(s2.players.human.hand).toHaveLength(6); // 2 starting + 4 drawn
-    expect(s2.deck.cards).toHaveLength(84); // 88 after setup - 4 drawn
+    expect(s2.deck.cards).toHaveLength(96); // 100 after setup - 4 drawn
   });
 });
 

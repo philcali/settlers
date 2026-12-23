@@ -1,6 +1,6 @@
 import type { BuildingType, Card, GameAction, GameState, PlayerId, Resource, TradeOffer } from './types';
-import { BUILDING_COSTS, BUILDING_POINTS, RESOURCES, coordKey } from './types';
-import { PRODUCTION, buildTargets, isAdjacent, robberTargets } from './rules';
+import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCES, coordKey } from './types';
+import { PRODUCTION, buildTargets, garrisonOf, invadeTargets, isAdjacent, robberTargets } from './rules';
 import { canPay, fmtSide, sanitizeSide } from './trade';
 
 /** Number of two-dice combinations that hit each token (6/8 best, 2/12 worst). */
@@ -45,15 +45,54 @@ export function pickAiCard(state: GameState): Card | null {
   const hand = state.players.ai.hand;
   const humanHasCards = state.players.human.hand.length > 0;
   const humanHasBuildings = state.board.some((t) => t.building?.owner === 'human');
+  const humanHasUnits = state.players.human.units > 0;
   const bySubtype = (subtype: string) => hand.find((c) => c.subtype === subtype) ?? null;
   return (
     hand.find((c) => c.type === 'resource') ??
+    bySubtype('conscription') ??
+    (humanHasUnits ? bySubtype('treason') ?? bySubtype('desertion') : null) ??
     bySubtype('crusade') ??
     bySubtype('relic-hunt') ??
     (humanHasCards ? bySubtype('plague') : null) ??
     (humanHasBuildings ? bySubtype('mercenary-company') : null) ??
     bySubtype('royal-decree')
   );
+}
+
+/**
+ * Raise a unit when the purse allows RECRUIT_COST, the per-turn cap (one per owned
+ * building) still has room, and the standing army is still small (≤ 4).
+ */
+export function aiWantsRecruit(state: GameState): boolean {
+  const p = state.players.ai;
+  if ((Object.entries(RECRUIT_COST) as [Resource, number][]).some(([r, n]) => p.resources[r] < n)) return false;
+  const owned = state.board.filter((t) => t.building?.owner === 'ai').length;
+  if (p.recruitedThisTurn >= owned) return false;
+  return p.units < 4;
+}
+
+/**
+ * Invasion plan: commit against the most valuable enemy building whose garrison a
+ * 1d6 can beat with odds ≥ 2/3 (garrison ≤ 3). Among such targets prefer the
+ * highest VP swing (castle > manor > farm), then the weakest garrison. Null when
+ * the AI has no units, already invaded this turn, or no target is that cheap.
+ */
+export function aiInvasionTarget(state: GameState): string | null {
+  const p = state.players.ai;
+  if (p.units <= 0 || state.aiInvaded) return null;
+  const targets = invadeTargets(state, 'ai').filter((key) => {
+    const tile = state.board.find((t) => coordKey(t.coord) === key)!;
+    return garrisonOf(tile) <= 3;
+  });
+  if (targets.length === 0) return null;
+  return [...targets].sort((a, b) => {
+    const ta = state.board.find((t) => coordKey(t.coord) === a)!;
+    const tb = state.board.find((t) => coordKey(t.coord) === b)!;
+    const pa = BUILDING_POINTS[ta.building!.type];
+    const pb = BUILDING_POINTS[tb.building!.type];
+    if (pb !== pa) return pb - pa;
+    return garrisonOf(ta) - garrisonOf(tb);
+  })[0]!;
 }
 
 /**
@@ -82,6 +121,11 @@ export function aiDecide(state: GameState): GameAction | null {
   if (manor.length > 0) return { type: 'UPGRADE', player: 'ai', tileKey: manor[0]!, to: 'manor' };
   const farm = buildTargets(state, 'ai', 'farm');
   if (farm.length > 0) return { type: 'BUILD', player: 'ai', tileKey: bestTile(state, farm), building: 'farm' };
+
+  // Raise troops, then invade — both before trading, since war beats haggling.
+  if (aiWantsRecruit(state)) return { type: 'RECRUIT', player: 'ai' };
+  const invade = aiInvasionTarget(state);
+  if (invade) return { type: 'INVADE', player: 'ai', tileKey: invade, seed: 0 };
 
   // Dangle a trade: sell what it sits on in surplus, ask for what it lacks (at most once per turn).
   const proposal = aiTradeProposal(state);

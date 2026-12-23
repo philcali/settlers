@@ -55,6 +55,10 @@ export interface PlayerState {
   name: string;
   resources: Record<Resource, number>;
   hand: Card[];
+  /** Standing army: units available to recruit more of, and to invade with. */
+  units: number;
+  /** Units recruited so far this turn (capped at one per owned building). */
+  recruitedThisTurn: number;
 }
 
 // --- Trade ---
@@ -113,6 +117,8 @@ export interface GameState {
   pendingOffer: TradeOffer | null;
   /** Set when the AI has already proposed a trade this turn (AI proposes at most one). */
   aiOfferedTrade: boolean;
+  /** Set when the AI has already invaded this turn (AI invades at most once per turn). */
+  aiInvaded: boolean;
 }
 
 // --- Actions ---
@@ -138,6 +144,10 @@ export type GameAction =
   | { type: 'PROPOSE_TRADE'; player: PlayerId; offer: TradeOffer }
   /** The human answers the AI's pending offer. */
   | { type: 'RESPOND_TRADE'; player: PlayerId; accept: boolean }
+  /** Raise one unit at the cost of RECRUIT_COST (capped at one per owned building per turn). */
+  | { type: 'RECRUIT'; player: PlayerId }
+  /** Commit one unit against an adjacent enemy building; a seeded roll decides capture or loss. */
+  | { type: 'INVADE'; player: PlayerId; tileKey: string; seed: number }
   | { type: 'SET_MESSAGE'; message: string | null };
 
 // --- Static game data ---
@@ -164,6 +174,12 @@ export const BUILDING_POINTS: Record<BuildingType, number> = {
   castle: 2,
 };
 
+/** Cost of raising a single unit (arms + armor). */
+export const RECRUIT_COST: Partial<Record<Resource, number>> = { ore: 1, wood: 1 };
+
+/** Passive defense a building lends its tile against invaders; the bandit adds +1 on top. */
+export const GARRISON: Record<BuildingType, number> = { farm: 1, manor: 2, castle: 3 };
+
 /** Bank trades: hand over exactly this many resources (any mix) to receive one of your choice. */
 export const BANK_RATE = 3;
 
@@ -189,6 +205,9 @@ export const CARD_SPECS: CardSpec[] = [
   { type: 'event', subtype: 'harvest-festival', count: 4 },
   { type: 'event', subtype: 'famine', count: 4 },
   { type: 'event', subtype: 'relic-hunt', count: 4 },
+  { type: 'event', subtype: 'conscription', count: 4 },
+  { type: 'event', subtype: 'desertion', count: 4 },
+  { type: 'event', subtype: 'treason', count: 4 },
 ];
 
 export const RESOURCE_ART: Record<Resource, string> = {
@@ -209,4 +228,7 @@ export const CARD_ART: Record<string, string> = {
   'harvest-festival': `${import.meta.env.BASE_URL}assets/cards/event-harvest-festival.png`,
   famine: `${import.meta.env.BASE_URL}assets/cards/event-famine.png`,
   'relic-hunt': `${import.meta.env.BASE_URL}assets/cards/event-relic-hunt.png`,
+  conscription: `${import.meta.env.BASE_URL}assets/cards/event-conscription.png`,
+  desertion: `${import.meta.env.BASE_URL}assets/cards/event-desertion.png`,
+  treason: `${import.meta.env.BASE_URL}assets/cards/event-treason.png`,
 };

@@ -16,6 +16,9 @@ export const CARD_NAMES: Record<string, string> = {
   'harvest-festival': 'Harvest Festival',
   famine: 'Famine',
   'relic-hunt': 'Relic Hunt',
+  conscription: 'Conscription',
+  desertion: 'Desertion',
+  treason: 'Treason',
 };
 
 export const cardName = (card: Card): string => CARD_NAMES[card.subtype] ?? card.subtype;
@@ -131,6 +134,38 @@ export function applyCard(state: GameState, player: PlayerId, card: Card, rng: (
       loseRandom('human', 1);
       loseRandom('ai', 1);
       break;
+    case 'conscription':
+      s = { ...s, players: { ...s.players, [player]: { ...s.players[player], units: s.players[player].units + 1 } } };
+      break;
+    case 'desertion': {
+      const lost = Math.min(1, s.players[o].units);
+      s = {
+        ...s,
+        players: { ...s.players, [o]: { ...s.players[o], units: s.players[o].units - lost } },
+      };
+      break;
+    }
+    case 'treason': {
+      // A unit of the opponent defects to you — and the bribe costs you 1 random resource you hold.
+      let players = s.players;
+      if (players[o].units > 0) {
+        players = {
+          ...players,
+          [o]: { ...players[o], units: players[o].units - 1 },
+          [player]: { ...players[player], units: players[player].units + 1 },
+        };
+      }
+      const held = RESOURCES.filter((r) => players[player].resources[r] > 0);
+      if (held.length > 0) {
+        const res = held[Math.floor(rng() * held.length)]!;
+        players = {
+          ...players,
+          [player]: { ...players[player], resources: { ...players[player].resources, [res]: players[player].resources[res] - 1 } },
+        };
+      }
+      s = { ...s, players };
+      break;
+    }
   }
 
   return s;
@@ -163,6 +198,14 @@ export function describeCard(card: Card, state: GameState, player: PlayerId): st
       return 'both players draw a card';
     case 'famine':
       return 'both players discard a card';
+    case 'conscription':
+      return 'you raise a unit';
+    case 'desertion':
+      return state.players[o].units > 0 ? 'the opponent loses a unit' : 'the opponent has no units to lose';
+    case 'treason':
+      return state.players[o].units > 0
+        ? 'one enemy unit defects to you; you pay 1 random resource'
+        : 'the bribe buys nothing — no enemy units';
     default:
       return '';
   }

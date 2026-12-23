@@ -1,5 +1,13 @@
 import type { BuildingType, GameState, PlayerId, PlayerState, Province, Resource, Tile } from './types';
-import { BUILDING_COSTS, BUILDING_POINTS, PROVINCE_RESOURCE, RESOURCES, VICTORY_POINTS, coordKey } from './types';
+import {
+  BUILDING_COSTS,
+  BUILDING_POINTS,
+  GARRISON,
+  PROVINCE_RESOURCE,
+  RESOURCES,
+  VICTORY_POINTS,
+  coordKey,
+} from './types';
 import { neighbors } from './board';
 
 /** How many of the tile's resource a building of each tier produces per matching roll. */
@@ -103,6 +111,23 @@ export function buildTargets(state: GameState, player: PlayerId, mode: BuildingT
       mode === 'farm'
         ? canBuild(state, player, coordKey(t.coord), 'farm')
         : canUpgrade(state, player, coordKey(t.coord), mode),
+    )
+    .map((t) => coordKey(t.coord));
+}
+
+/** Passive defense of a tile: its building's garrison, plus 1 while the bandit sits on it. */
+export const garrisonOf = (t: Tile): number =>
+  t.building ? GARRISON[t.building.type] + (t.hasBandit ? 1 : 0) : 0;
+
+/** Enemy-occupied tiles touching one of `player`'s buildings — the legal invasion targets. */
+export function invadeTargets(state: GameState, player: PlayerId): string[] {
+  if (state.phase !== 'playing') return [];
+  return state.board
+    .filter(
+      (t) =>
+        t.building &&
+        t.building.owner !== player &&
+        state.board.some((o) => o.building?.owner === player && isAdjacent(o.coord, t.coord)),
     )
     .map((t) => coordKey(t.coord));
 }

@@ -1,6 +1,7 @@
 import { HEX_SIZE, hexToPixel } from '../board';
 import type { Tile } from '../types';
 import { coordKey } from '../types';
+import { garrisonOf } from '../rules';
 
 const TILE_ART: Record<string, string> = {
   forest: `${import.meta.env.BASE_URL}assets/tiles/forest.png`,
@@ -82,6 +83,17 @@ export function HexBoard({ tiles, selectable = false, highlight, targets, onTile
                   height={48}
                   preserveAspectRatio="xMidYMid meet"
                 />
+              </g>
+            )}
+            {tile.building && (
+              <g
+                className="garrison"
+                transform={`translate(${(Math.sqrt(3) / 2) * HEX_SIZE - 16} ${HEX_SIZE - 20})`}
+              >
+                <circle r={10} />
+                <text dominantBaseline="central" textAnchor="middle">
+                  {garrisonOf(tile)}
+                </text>
               </g>
             )}
           </g>

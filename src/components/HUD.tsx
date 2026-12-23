@@ -28,6 +28,9 @@ function PlayerPanel({ state, player }: { state: GameState; player: PlayerState 
           <img src={`${import.meta.env.BASE_URL}assets/cards/back.png`} alt="hand" />
           <b>{player.hand.length}</b>
         </span>
+        <span className="hud__stat" title="units in the field">
+          ⚔<b>{player.units}</b>
+        </span>
         <span className="hud__stat hud__vp" title="victory points (need 10)">
           ★<b>{vp}</b>
         </span>
@@ -142,6 +145,11 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
               <p>
                 Buildings must touch your existing ones. Farm: {costText('farm')}. Manor (+1★):{' '}
                 {costText('manor')}. Castle (+2★): {costText('castle')}.
+              </p>
+              <p>
+                <b>Army:</b> recruit a unit for 1 ore + 1 wood (at most one per building you own, per turn). Invade an
+                adjacent enemy tile: a 1d6 roll must meet or beat its garrison (farm 1, manor 2, castle 3, +1 while the
+                bandit sits there). Win and the building is yours; lose and the unit falls.
               </p>
               <p>
                 <b>Trade:</b> the Market swaps any {BANK_RATE} resources for 1 of your choice. You can also negotiate with

@@ -8,12 +8,22 @@ import type {
   Resource,
   TradeOffer,
 } from './types';
-import { BUILDING_COSTS, RESOURCES, BANK_RATE, coordKey } from './types';
+import { BUILDING_COSTS, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey } from './types';
 import { generateBoard } from './board';
 import { draw, newDeck } from './deck';
 import { mulberry32 } from './rng';
 import { applyCard, cardName, describeCard } from './cards';
-import { canBuild, canUpgrade, checkWinner, moveBandit, robberSteal, robberTargets, rollYields } from './rules';
+import {
+  canBuild,
+  canUpgrade,
+  checkWinner,
+  garrisonOf,
+  invadeTargets,
+  moveBandit,
+  robberSteal,
+  robberTargets,
+  rollYields,
+} from './rules';
 import { evaluateAiTrade } from './ai';
 import { canPay, executeOffer, fmtSide, offerCount, sanitizeSide } from './trade';
 
@@ -29,8 +39,8 @@ export function createGame(seed: number): GameState {
     currentPlayer: 'human',
     placementsLeft: { human: 2, ai: 2 },
     players: {
-      human: { id: 'human', name: 'You', resources: empty(), hand: [] },
-      ai: { id: 'ai', name: 'AI', resources: empty(), hand: [] },
+      human: { id: 'human', name: 'You', resources: empty(), hand: [], units: 0, recruitedThisTurn: 0 },
+      ai: { id: 'ai', name: 'AI', resources: empty(), hand: [], units: 0, recruitedThisTurn: 0 },
     },
     board,
     dice: { value: null, individual: null },
@@ -45,6 +55,7 @@ export function createGame(seed: number): GameState {
     robberPending: null,
     pendingOffer: null,
     aiOfferedTrade: false,
+    aiInvaded: false,
   };
 }
 
@@ -215,13 +226,14 @@ export function reduce(state: GameState, action: GameAction): GameState {
         turnCount: next === 'human' ? base.turnCount + 1 : base.turnCount,
         dice: { value: null, individual: null },
         deck: drawn.deck,
-        players: {
-          ...base.players,
-          [next]: { ...base.players[next], hand: [...base.players[next].hand, ...drawn.drawn] },
-        },
         robberPending: null,
         aiPlayedCard: false,
         aiOfferedTrade: false,
+        aiInvaded: false,
+        players: {
+          ...base.players,
+          [next]: { ...base.players[next], hand: [...base.players[next].hand, ...drawn.drawn], recruitedThisTurn: 0 },
+        },
         message: next === 'ai' ? 'AI is taking its turn…' : 'Your turn — roll the dice!',
         log: pushLog(base, next, 'drew a card'),
       };
@@ -384,6 +396,70 @@ export function reduce(state: GameState, action: GameAction): GameState {
         pendingOffer: null,
         message: `Trade struck — you received ${fmtSide(offer.give)} and gave ${fmtSide(offer.receive)}.`,
         log: pushLog(state, 'human', `accepted the AI’s offer: ${fmtSide(offer.receive)} → ${fmtSide(offer.give)}`),
+      };
+    }
+
+    case 'RECRUIT': {
+      if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
+      const p = state.players[action.player];
+      if (!canPay(p, RECRUIT_COST)) return state;
+      // One unit per owned building per turn, so armies grow at the pace of expansion.
+      const owned = state.board.filter((t) => t.building?.owner === action.player).length;
+      if (p.recruitedThisTurn >= owned) return state;
+      const resources = { ...p.resources };
+      for (const [res, n] of Object.entries(RECRUIT_COST) as [Resource, number][]) resources[res] -= n;
+      const who = action.player === 'human' ? 'You' : 'The AI';
+      return {
+        ...state,
+        players: {
+          ...state.players,
+          [action.player]: { ...p, resources, units: p.units + 1, recruitedThisTurn: p.recruitedThisTurn + 1 },
+        },
+        message: `${who} raise${action.player === 'human' ? '' : 's'} a unit — ${fmtSide(RECRUIT_COST)} paid.`,
+        log: pushLog(state, action.player, 'recruited a unit'),
+      };
+    }
+
+    case 'INVADE': {
+      if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
+      const p = state.players[action.player];
+      if (p.units <= 0) return state;
+      if (!invadeTargets(state, action.player).includes(action.tileKey)) return state;
+      const roll = 1 + Math.floor(mulberry32(action.seed)() * 6);
+      const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
+      const g = garrisonOf(tile);
+      const you = action.player === 'human';
+      const next: GameState = {
+        ...state,
+        players: { ...state.players, [action.player]: { ...p, units: p.units - 1 } },
+        aiInvaded: action.player === 'ai' ? true : state.aiInvaded,
+      };
+      if (roll >= g) {
+        const board = state.board.map((t) =>
+          coordKey(t.coord) === action.tileKey ? { ...t, building: { ...t.building!, owner: action.player } } : t,
+        );
+        const winner = checkWinner({ ...state, board });
+        return {
+          ...next,
+          board,
+          phase: winner ? 'ended' : state.phase,
+          winner,
+          message: winner
+            ? winner === 'human'
+              ? 'You win! 🎉'
+              : 'The AI wins this time.'
+            : you
+              ? `Your unit takes the ${tile.building!.type}! (${roll} vs garrison ${g})`
+              : `The AI's unit takes your ${tile.building!.type}. (${roll} vs garrison ${g})`,
+          log: pushLog(state, action.player, `invaded ${action.tileKey} (${roll} vs ${g}) — captured`),
+        };
+      }
+      return {
+        ...next,
+        message: you
+          ? `Your unit falls against the garrison. (${roll} vs ${g})`
+          : `The AI loses a unit against your garrison. (${roll} vs ${g})`,
+        log: pushLog(state, action.player, `invaded ${action.tileKey} (${roll} vs ${g}) — repelled`),
       };
     }
 

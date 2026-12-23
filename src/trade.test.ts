@@ -23,8 +23,8 @@ describe('trade helpers', () => {
   it('counts, checks, sanitizes, and formats offer sides', () => {
     expect(offerCount({ wood: 2, grain: 1 })).toBe(3);
     expect(offerCount({})).toBe(0);
-    expect(canPay({ id: 'human', name: 'You', resources: { wood: 2, stone: 1, grain: 1, ore: 0, livestock: 0 }, hand: [] }, { wood: 2 })).toBe(true);
-    expect(canPay({ id: 'human', name: 'You', resources: { wood: 2, stone: 1, grain: 1, ore: 0, livestock: 0 }, hand: [] }, { wood: 3 })).toBe(false);
+    expect(canPay({ id: 'human', name: 'You', resources: { wood: 2, stone: 1, grain: 1, ore: 0, livestock: 0 }, hand: [], units: 0, recruitedThisTurn: 0 }, { wood: 2 })).toBe(true);
+    expect(canPay({ id: 'human', name: 'You', resources: { wood: 2, stone: 1, grain: 1, ore: 0, livestock: 0 }, hand: [], units: 0, recruitedThisTurn: 0 }, { wood: 3 })).toBe(false);
     expect(sanitizeSide({ wood: -1, stone: 0, grain: 1.7, ore: NaN, livestock: 2 })).toEqual({ grain: 1, livestock: 2 });
     expect(fmtSide({ wood: 2, grain: 1 })).toBe('2 wood + 1 grain');
     expect(fmtSide({})).toBe('nothing');

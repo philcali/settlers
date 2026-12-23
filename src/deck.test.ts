@@ -5,8 +5,8 @@ import { mulberry32 } from './rng';
 describe('buildDeck', () => {
   it('builds 92 unique cards with the expected composition', () => {
     const deck = buildDeck();
-    expect(deck).toHaveLength(92);
-    expect(new Set(deck.map((c) => c.id)).size).toBe(92);
+    expect(deck).toHaveLength(104);
+    expect(new Set(deck.map((c) => c.id)).size).toBe(104);
     const counts = new Map<string, number>();
     for (const c of deck) counts.set(c.subtype, (counts.get(c.subtype) ?? 0) + 1);
     for (const res of ['wood', 'stone', 'grain', 'ore', 'livestock']) expect(counts.get(res)).toBe(12);
@@ -34,7 +34,7 @@ describe('draw', () => {
     const deck = newDeck(mulberry32(9));
     const first = draw(deck, 3, mulberry32(9));
     expect(first.drawn).toHaveLength(3);
-    expect(first.deck.cards).toHaveLength(89);
+    expect(first.deck.cards).toHaveLength(101);
 
     let cur = first.deck;
     const drained: typeof first.drawn = [];
@@ -49,7 +49,7 @@ describe('draw', () => {
     cur = { ...cur, discard: [...first.drawn, ...drained] };
     const again = draw(cur, 5, mulberry32(2));
     expect(again.drawn).toHaveLength(5);
-    expect(again.deck.cards).toHaveLength(87);
-    expect(again.drawn.length + again.deck.cards.length + again.deck.discard.length).toBe(92);
+    expect(again.deck.cards).toHaveLength(99);
+    expect(again.drawn.length + again.deck.cards.length + again.deck.discard.length).toBe(104);
   });
 });

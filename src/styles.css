@@ -932,6 +932,21 @@ body {
   pointer-events: none;
 }
 
+/* Garrison badge: the passive defense a building lends its tile */
+.garrison circle {
+  fill: rgba(20, 20, 25, 0.78);
+  stroke: rgba(232, 226, 208, 0.7);
+  stroke-width: 1;
+}
+
+.garrison text {
+  font-size: 10px;
+  font-weight: 700;
+  fill: #ffe9a8;
+  pointer-events: none;
+  user-select: none;
+}
+
 .building circle {
   stroke: rgba(255, 255, 255, 0.9);
   stroke-width: 2;

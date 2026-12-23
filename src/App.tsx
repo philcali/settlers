@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { createGame, reduce } from './game';
 import { aiDecide } from './ai';
-import { buildTargets, robberTargets } from './rules';
+import { buildTargets, invadeTargets, robberTargets } from './rules';
 import type { BuildingType, Resource, TradeOffer } from './types';
 import { coordKey } from './types';
 import type { Side } from './trade';
@@ -20,10 +20,12 @@ export default function App() {
   const [flash, setFlash] = useState<string[]>([]);
   const [buildMode, setBuildMode] = useState<BuildingType | null>(null);
   const [tradeOpen, setTradeOpen] = useState(false);
+  const [invadeMode, setInvadeMode] = useState(false);
 
-  // Drop build mode / trade panel when the turn passes or the game restarts
+  // Drop build / invade mode and the trade panel when the turn passes or the game restarts
   useEffect(() => {
     setBuildMode(null);
+    setInvadeMode(false);
     setTradeOpen(false);
   }, [state.currentPlayer, state.phase]);
 
@@ -55,6 +57,9 @@ export default function App() {
           break;
         case 'MOVE_BANDIT':
           dispatch({ type: 'MOVE_BANDIT', player: 'ai', tileKey: decision.tileKey });
+          break;
+        case 'INVADE':
+          dispatch({ type: 'INVADE', player: 'ai', tileKey: decision.tileKey, seed: randomSeed() });
           break;
         case 'ROLL_DICE': {
           const a = 1 + Math.floor(Math.random() * 6);
@@ -116,6 +121,11 @@ export default function App() {
       setBuildMode(null);
       return;
     }
+    if (invadeMode && state.phase === 'playing' && state.currentPlayer === 'human') {
+      dispatch({ type: 'INVADE', player: 'human', tileKey: key, seed: randomSeed() });
+      setInvadeMode(false);
+      return;
+    }
     if (buildMode && state.phase === 'playing' && state.currentPlayer === 'human') {
       if (buildMode === 'farm') dispatch({ type: 'BUILD', player: 'human', tileKey: key, building: 'farm' });
       else dispatch({ type: 'UPGRADE', player: 'human', tileKey: key, to: buildMode });
@@ -125,11 +135,26 @@ export default function App() {
 
   const handleBuildMode = (mode: BuildingType | null) => {
     setBuildMode(mode);
+    setInvadeMode(false);
     dispatch({
       type: 'SET_MESSAGE',
       message: mode
         ? `${mode === 'farm' ? 'Build' : 'Upgrade'} mode — tap a glowing tile to place your ${mode}.`
         : 'Build mode cancelled.',
+    });
+  };
+
+  const handleRecruit = () => dispatch({ type: 'RECRUIT', player: 'human' });
+
+  const handleInvadeMode = () => {
+    const on = !invadeMode;
+    setInvadeMode(on);
+    setBuildMode(null);
+    dispatch({
+      type: 'SET_MESSAGE',
+      message: on
+        ? 'Invade mode — tap a glowing enemy tile to commit a unit.'
+        : 'Invade mode cancelled.',
     });
   };
 
@@ -143,9 +168,11 @@ export default function App() {
   const robberActive = state.phase === 'playing' && state.robberPending === 'human';
   const targets = robberActive
     ? robberTargets(state, 'human')
-    : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
-      ? buildTargets(state, 'human', buildMode)
-      : [];
+    : invadeMode && state.phase === 'playing' && state.currentPlayer === 'human'
+      ? invadeTargets(state, 'human')
+      : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
+        ? buildTargets(state, 'human', buildMode)
+        : [];
 
   return (
     <div className="app">
@@ -166,7 +193,16 @@ export default function App() {
           onTileClick={handleTileClick}
         />
       </main>
-      {state.phase === 'playing' && <BuildBar state={state} mode={buildMode} onMode={handleBuildMode} />}
+      {state.phase === 'playing' && (
+        <BuildBar
+          state={state}
+          mode={buildMode}
+          onMode={handleBuildMode}
+          onRecruit={handleRecruit}
+          invadeActive={invadeMode}
+          onInvadeMode={handleInvadeMode}
+        />
+      )}
       <Hand state={state} onPlayCard={handlePlayCard} />
       {tradeOpen && (
         <TradePanel
