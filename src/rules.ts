@@ -115,9 +115,9 @@ export function buildTargets(state: GameState, player: PlayerId, mode: BuildingT
     .map((t) => coordKey(t.coord));
 }
 
-/** Passive defense of a tile: its building's garrison, plus 1 while the bandit sits on it. */
+/** Passive defense of a tile: its building's garrison, plus 1 while the bandit sits on it, plus any fortification bonus. */
 export const garrisonOf = (t: Tile): number =>
-  t.building ? GARRISON[t.building.type] + (t.hasBandit ? 1 : 0) : 0;
+  t.building ? GARRISON[t.building.type] + (t.hasBandit ? 1 : 0) + t.garrisonBonus : 0;
 
 /** Enemy-occupied tiles touching one of `player`'s buildings — the legal invasion targets. */
 export function invadeTargets(state: GameState, player: PlayerId): string[] {
@@ -129,6 +129,14 @@ export function invadeTargets(state: GameState, player: PlayerId): string[] {
         t.building.owner !== player &&
         state.board.some((o) => o.building?.owner === player && isAdjacent(o.coord, t.coord)),
     )
+    .map((t) => coordKey(t.coord));
+}
+
+/** The player's own tiles that can still absorb a fortification (bonus below the cap). */
+export function fortifyTargets(state: GameState, player: PlayerId): string[] {
+  if (state.phase !== 'playing') return [];
+  return state.board
+    .filter((t) => t.building?.owner === player && t.garrisonBonus < 2)
     .map((t) => coordKey(t.coord));
 }
 

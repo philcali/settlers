@@ -1,8 +1,8 @@
 import { useEffect, useReducer, useState } from 'react';
 import { createGame, reduce } from './game';
 import { aiDecide } from './ai';
-import { buildTargets, invadeTargets, robberTargets } from './rules';
-import type { BuildingType, Resource, TradeOffer } from './types';
+import { buildTargets, fortifyTargets, invadeTargets, robberTargets } from './rules';
+import type { BuildingType, Resource, TradeOffer, WarMode } from './types';
 import { coordKey } from './types';
 import type { Side } from './trade';
 import { BuildBar } from './components/BuildBar';
@@ -20,12 +20,12 @@ export default function App() {
   const [flash, setFlash] = useState<string[]>([]);
   const [buildMode, setBuildMode] = useState<BuildingType | null>(null);
   const [tradeOpen, setTradeOpen] = useState(false);
-  const [invadeMode, setInvadeMode] = useState(false);
+  const [warMode, setWarMode] = useState<WarMode | null>(null);
 
-  // Drop build / invade mode and the trade panel when the turn passes or the game restarts
+  // Drop build / war mode and the trade panel when the turn passes or the game restarts
   useEffect(() => {
     setBuildMode(null);
-    setInvadeMode(false);
+    setWarMode(null);
     setTradeOpen(false);
   }, [state.currentPlayer, state.phase]);
 
@@ -121,9 +121,11 @@ export default function App() {
       setBuildMode(null);
       return;
     }
-    if (invadeMode && state.phase === 'playing' && state.currentPlayer === 'human') {
-      dispatch({ type: 'INVADE', player: 'human', tileKey: key, seed: randomSeed() });
-      setInvadeMode(false);
+    if (warMode && state.phase === 'playing' && state.currentPlayer === 'human') {
+      if (warMode === 'invade') dispatch({ type: 'INVADE', player: 'human', tileKey: key, seed: randomSeed() });
+      else if (warMode === 'fortify') dispatch({ type: 'FORTIFY', player: 'human', tileKey: key });
+      else dispatch({ type: 'ONSLAUGHT', player: 'human', tileKey: key });
+      setWarMode(null);
       return;
     }
     if (buildMode && state.phase === 'playing' && state.currentPlayer === 'human') {
@@ -135,7 +137,7 @@ export default function App() {
 
   const handleBuildMode = (mode: BuildingType | null) => {
     setBuildMode(mode);
-    setInvadeMode(false);
+    setWarMode(null);
     dispatch({
       type: 'SET_MESSAGE',
       message: mode
@@ -146,15 +148,18 @@ export default function App() {
 
   const handleRecruit = () => dispatch({ type: 'RECRUIT', player: 'human' });
 
-  const handleInvadeMode = () => {
-    const on = !invadeMode;
-    setInvadeMode(on);
+  const WAR_MESSAGES: Record<WarMode, string> = {
+    invade: 'Invade mode — tap a glowing enemy tile to commit a unit.',
+    fortify: 'Fortify mode — tap one of your glowing buildings: 1 unit → +1 garrison (max +2).',
+    onslaught: 'Onslaught mode — tap a glowing enemy building to raze it (3 units).',
+  };
+
+  const handleWarMode = (mode: WarMode | null) => {
+    setWarMode(mode);
     setBuildMode(null);
     dispatch({
       type: 'SET_MESSAGE',
-      message: on
-        ? 'Invade mode — tap a glowing enemy tile to commit a unit.'
-        : 'Invade mode cancelled.',
+      message: mode ? WAR_MESSAGES[mode] : 'War mode cancelled.',
     });
   };
 
@@ -166,13 +171,16 @@ export default function App() {
   const handleRespond = (accept: boolean) => dispatch({ type: 'RESPOND_TRADE', player: 'human', accept });
 
   const robberActive = state.phase === 'playing' && state.robberPending === 'human';
+  const warActive = warMode !== null && state.phase === 'playing' && state.currentPlayer === 'human';
   const targets = robberActive
     ? robberTargets(state, 'human')
-    : invadeMode && state.phase === 'playing' && state.currentPlayer === 'human'
+    : warActive && warMode !== 'fortify'
       ? invadeTargets(state, 'human')
-      : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
-        ? buildTargets(state, 'human', buildMode)
-        : [];
+      : warActive && warMode === 'fortify'
+        ? fortifyTargets(state, 'human')
+        : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
+          ? buildTargets(state, 'human', buildMode)
+          : [];
 
   return (
     <div className="app">
@@ -199,8 +207,8 @@ export default function App() {
           mode={buildMode}
           onMode={handleBuildMode}
           onRecruit={handleRecruit}
-          invadeActive={invadeMode}
-          onInvadeMode={handleInvadeMode}
+          warMode={warMode}
+          onWarMode={handleWarMode}
         />
       )}
       <Hand state={state} onPlayCard={handlePlayCard} />

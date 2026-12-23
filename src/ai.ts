@@ -1,6 +1,6 @@
 import type { BuildingType, Card, GameAction, GameState, PlayerId, Resource, TradeOffer } from './types';
 import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCES, coordKey } from './types';
-import { PRODUCTION, buildTargets, garrisonOf, invadeTargets, isAdjacent, robberTargets } from './rules';
+import { PRODUCTION, buildTargets, fortifyTargets, garrisonOf, invadeTargets, isAdjacent, robberTargets } from './rules';
 import { canPay, fmtSide, sanitizeSide } from './trade';
 
 /** Number of two-dice combinations that hit each token (6/8 best, 2/12 worst). */
@@ -96,6 +96,53 @@ export function aiInvasionTarget(state: GameState): string | null {
 }
 
 /**
+ * Onslaught plan: with ≥3 units in the field, raze the strongest adjacent enemy
+ * building — a 1d6 can't beat a garrison of 4+ reliably, but three committed units
+ * smash it outright. Highest garrison first, then the richest prize.
+ */
+export function aiWantsOnslaught(state: GameState): string | null {
+  const p = state.players.ai;
+  if (p.units < 3) return null;
+  const targets = invadeTargets(state, 'ai').filter((key) => {
+    const tile = state.board.find((t) => coordKey(t.coord) === key)!;
+    return garrisonOf(tile) >= 4;
+  });
+  if (targets.length === 0) return null;
+  return [...targets].sort((a, b) => {
+    const ta = state.board.find((t) => coordKey(t.coord) === a)!;
+    const tb = state.board.find((t) => coordKey(t.coord) === b)!;
+    const ga = garrisonOf(ta);
+    const gb = garrisonOf(tb);
+    if (gb !== ga) return gb - ga;
+    return BUILDING_POINTS[tb.building!.type] - BUILDING_POINTS[ta.building!.type];
+  })[0]!;
+}
+
+/**
+ * Defensive fortify (#6): with a standing army (≥2 units) and no profitable invasion
+ * on the table, shore up the most threatened own tile — the exposed one the human
+ * can reach with the richest production behind it.
+ */
+export function aiWantsFortify(state: GameState): string | null {
+  const p = state.players.ai;
+  if (p.units < 2) return null;
+  if (aiInvasionTarget(state) !== null) return null;
+  // Only tiles the human can actually invade are worth shoring up.
+  const threatened = new Set(invadeTargets(state, 'human'));
+  const candidates = fortifyTargets(state, 'ai').filter((key) => threatened.has(key));
+  if (candidates.length === 0) return null;
+  return [...candidates].sort((a, b) => {
+    const ta = state.board.find((t) => coordKey(t.coord) === a)!;
+    const tb = state.board.find((t) => coordKey(t.coord) === b)!;
+    const pa = BUILDING_POINTS[ta.building!.type];
+    const pb = BUILDING_POINTS[tb.building!.type];
+    if (pb !== pa) return pb - pa;
+    // Same value: fortify the weakest link first — it needs the boost most.
+    return garrisonOf(ta) - garrisonOf(tb);
+  })[0]!;
+}
+
+/**
  * Decide the AI's next action for the current state (one action per decision, so each
  * step is visible and paced by the caller). Returns null when the AI should wait.
  *
@@ -126,6 +173,12 @@ export function aiDecide(state: GameState): GameAction | null {
   if (aiWantsRecruit(state)) return { type: 'RECRUIT', player: 'ai' };
   const invade = aiInvasionTarget(state);
   if (invade) return { type: 'INVADE', player: 'ai', tileKey: invade, seed: 0 };
+
+  // Overwhelm an entrenched target, or shore up exposed buildings when war stalls.
+  const raze = aiWantsOnslaught(state);
+  if (raze) return { type: 'ONSLAUGHT', player: 'ai', tileKey: raze };
+  const fort = aiWantsFortify(state);
+  if (fort) return { type: 'FORTIFY', player: 'ai', tileKey: fort };
 
   // Dangle a trade: sell what it sits on in surplus, ask for what it lacks (at most once per turn).
   const proposal = aiTradeProposal(state);

@@ -26,11 +26,14 @@ Play it: **https://philcali.github.io/settlers/** (or run locally — see below)
 - **Army & invasion**: recruit units (1 ore + 1 wood, at most one per owned
   building per turn); invade an adjacent enemy tile — a 1d6 roll must meet or
   beat its garrison (farm 1, manor 2, castle 3, +1 while the bandit sits there).
-  Win and the building flips owner; lose and the unit falls. The AI recruits and
-  invades on its own calculus, so your army is both sword and shield.
+  Win and the building flips owner; lose and the unit falls. **Fortify** spends a
+  unit for a permanent +1 garrison on your tile (max +2); an **Onslaught** spends
+  three units to raze an adjacent enemy building outright. The AI recruits,
+  invades, razes, and fortifies on its own calculus, so your army is both sword
+  and shield.
 - Victory overlay + play-again
 - Installable **PWA** with offline support (add to home screen on your phone)
-- 108 tests, strict TypeScript, deterministic seeded reducer (no state libs)
+- 116 tests, strict TypeScript, deterministic seeded reducer (no state libs)
 
 ## Local development
 
@@ -46,7 +49,7 @@ npm run preview    # serve the production build
 ## Architecture
 
 - **`src/rules.ts`** — pure game rules (board math, production, robber, VP,
-  garrison + invasion targets). No React.
+  garrison, invasion/fortify targets). No React.
 - **`src/game.ts`** — the reducer: every action is pure; randomness is
   injected via a `seed` field and `mulberry32`, so games are reproducible
   and testable.

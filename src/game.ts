@@ -463,6 +463,48 @@ export function reduce(state: GameState, action: GameAction): GameState {
       };
     }
 
+    case 'FORTIFY': {
+      if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
+      const p = state.players[action.player];
+      if (p.units <= 0) return state;
+      const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey);
+      if (!tile?.building || tile.building.owner !== action.player || tile.garrisonBonus >= 2) return state;
+      const board = state.board.map((t) =>
+        coordKey(t.coord) === action.tileKey ? { ...t, garrisonBonus: t.garrisonBonus + 1 } : t,
+      );
+      const you = action.player === 'human';
+      return {
+        ...state,
+        board,
+        players: { ...state.players, [action.player]: { ...p, units: p.units - 1 } },
+        message: you
+          ? `You fortify your ${tile.building.type} — garrison now ${garrisonOf(tile) + 1}.`
+          : `The AI fortifies a ${tile.building.type}.`,
+        log: pushLog(state, action.player, `fortified ${action.tileKey}`),
+      };
+    }
+
+    case 'ONSLAUGHT': {
+      if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
+      const p = state.players[action.player];
+      if (p.units < 3) return state;
+      if (!invadeTargets(state, action.player).includes(action.tileKey)) return state;
+      const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
+      const board = state.board.map((t) =>
+        coordKey(t.coord) === action.tileKey ? { ...t, building: null } : t,
+      );
+      const you = action.player === 'human';
+      return {
+        ...state,
+        board,
+        players: { ...state.players, [action.player]: { ...p, units: p.units - 3 } },
+        message: you
+          ? `Your unit razes the ${tile.building!.type}! The tile lies empty.`
+          : `The AI razes your ${tile.building!.type}.`,
+        log: pushLog(state, action.player, `razed ${action.tileKey} (3 units)`),
+      };
+    }
+
     case 'SET_MESSAGE':
       return { ...state, message: action.message };
   }

@@ -33,6 +33,8 @@ export interface Tile {
   numberToken: number | null;
   building: Building | null;
   hasBandit: boolean;
+  /** Permanent garrison boost from fortification (max 2). */
+  garrisonBonus: number;
 }
 
 // --- Cards & deck ---
@@ -123,6 +125,9 @@ export interface GameState {
 
 // --- Actions ---
 
+/** Targeting mode for war actions: pick a glowing tile, then commit INVADE / FORTIFY / ONSLAUGHT. */
+export type WarMode = 'invade' | 'fortify' | 'onslaught';
+
 export type GameAction =
   | { type: 'NEW_GAME'; seed: number }
   | { type: 'PLACE_BUILDING'; player: PlayerId; tileKey: string }
@@ -148,6 +153,10 @@ export type GameAction =
   | { type: 'RECRUIT'; player: PlayerId }
   /** Commit one unit against an adjacent enemy building; a seeded roll decides capture or loss. */
   | { type: 'INVADE'; player: PlayerId; tileKey: string; seed: number }
+  /** Spend one unit for a permanent +1 garrison on one of the player's own tiles (cap +2). */
+  | { type: 'FORTIFY'; player: PlayerId; tileKey: string }
+  /** Spend three units to raze an adjacent enemy building outright. */
+  | { type: 'ONSLAUGHT'; player: PlayerId; tileKey: string }
   | { type: 'SET_MESSAGE'; message: string | null };
 
 // --- Static game data ---

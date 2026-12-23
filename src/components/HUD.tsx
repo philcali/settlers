@@ -149,7 +149,9 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
               <p>
                 <b>Army:</b> recruit a unit for 1 ore + 1 wood (at most one per building you own, per turn). Invade an
                 adjacent enemy tile: a 1d6 roll must meet or beat its garrison (farm 1, manor 2, castle 3, +1 while the
-                bandit sits there). Win and the building is yours; lose and the unit falls.
+                bandit sits there). Win and the building is yours; lose and the unit falls. Fortify spends a unit for a
+                permanent +1 garrison on one of your tiles (max +2); an Onslaught spends three units to raze an adjacent
+                enemy building outright — no roll, no mercy.
               </p>
               <p>
                 <b>Trade:</b> the Market swaps any {BANK_RATE} resources for 1 of your choice. You can also negotiate with

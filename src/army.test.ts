@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { reduce } from './game';
 import { fullSetup } from './testutil';
-import { aiDecide, aiInvasionTarget, aiWantsRecruit, pickAiCard } from './ai';
-import { garrisonOf, invadeTargets, victoryPoints } from './rules';
+import { aiDecide, aiInvasionTarget, aiWantsFortify, aiWantsOnslaught, aiWantsRecruit, pickAiCard } from './ai';
+import { canBuild, garrisonOf, invadeTargets, victoryPoints } from './rules';
 import { neighbors } from './board';
 import { mulberry32 } from './rng';
 import { newDeck } from './deck';
-import type { BuildingType, Card, GameState, PlayerId } from './types';
+import type { BuildingType, Card, GameState, PlayerId, Tile } from './types';
 import { RECRUIT_COST, coordKey } from './types';
 
 const rollOf = (seed: number): number => 1 + Math.floor(mulberry32(seed)() * 6);
@@ -121,6 +121,67 @@ describe('invade', () => {
   });
 });
 
+describe('fortify', () => {
+  it('spends a unit for a permanent +1 garrison, capped at +2', () => {
+    const s = withPlayer(fullSetup(), 'human', { units: 3 });
+    const key = keyOf(s, 'human');
+    const f1 = reduce(s, { type: 'FORTIFY', player: 'human', tileKey: key });
+    expect(f1.players.human.units).toBe(2);
+    expect(garrisonOf(f1.board.find((t) => coordKey(t.coord) === key)!)).toBe(2); // farm 1 + bonus 1
+    const f2 = reduce(f1, { type: 'FORTIFY', player: 'human', tileKey: key });
+    expect(f2.players.human.units).toBe(1);
+    expect(garrisonOf(f2.board.find((t) => coordKey(t.coord) === key)!)).toBe(3);
+    expect(reduce(f2, { type: 'FORTIFY', player: 'human', tileKey: key })).toBe(f2); // cap reached
+  });
+
+  it('refuses enemy tiles, empty tiles, off turn, and empty purses', () => {
+    const planted = plantEnemy(fullSetup(), 'human', 'manor');
+    const s = withPlayer(planted.s, 'human', { units: 1 });
+    expect(reduce(s, { type: 'FORTIFY', player: 'human', tileKey: planted.key })).toBe(s); // enemy tile
+    const empty = s.board.find((t) => !t.building && t.province !== 'desert')!;
+    expect(reduce(s, { type: 'FORTIFY', player: 'human', tileKey: coordKey(empty.coord) })).toBe(s);
+    const noUnits = withPlayer(s, 'human', { units: 0 });
+    expect(reduce(noUnits, { type: 'FORTIFY', player: 'human', tileKey: keyOf(noUnits, 'human') })).toBe(noUnits);
+    expect(reduce(s, { type: 'FORTIFY', player: 'ai', tileKey: keyOf(s, 'human') })).toBe(s); // off turn
+  });
+
+  it('invasions roll against the fortified garrison, not the bare one', () => {
+    const planted = plantEnemy(fullSetup(), 'human', 'farm'); // AI farm touching human buildings
+    const boosted = {
+      ...planted.s,
+      board: planted.s.board.map((t) => (coordKey(t.coord) === planted.key ? { ...t, garrisonBonus: 2 } : t)),
+    };
+    const s = withPlayer(boosted, 'human', { units: 1 });
+    const repelled = reduce(s, { type: 'INVADE', player: 'human', tileKey: planted.key, seed: seedForRoll(2) });
+    expect(repelled.players.human.units).toBe(0);
+    expect(repelled.board.find((t) => coordKey(t.coord) === planted.key)!.building?.owner).toBe('ai');
+  });
+});
+
+describe('onslaught', () => {
+  it('razes an adjacent enemy building for three units, leaving the tile empty', () => {
+    const planted = plantEnemy(fullSetup(), 'human', 'manor');
+    const before = victoryPoints(planted.s.board, 'ai');
+    const s = withPlayer(planted.s, 'human', { units: 3 });
+    const razed = reduce(s, { type: 'ONSLAUGHT', player: 'human', tileKey: planted.key });
+    expect(razed.players.human.units).toBe(0);
+    expect(razed.board.find((t) => coordKey(t.coord) === planted.key)!.building).toBeNull();
+    expect(victoryPoints(razed.board, 'ai')).toBe(before - 1);
+    expect(razed.message).toContain('razes');
+    // The razed tile touches human buildings, so it is legal ground to rebuild on.
+    expect(canBuild(razed, 'human', planted.key, 'farm')).toBe(true);
+  });
+
+  it('refuses with fewer than three units, on own tiles, and off turn', () => {
+    const planted = plantEnemy(fullSetup(), 'human', 'manor');
+    const two = withPlayer(planted.s, 'human', { units: 2 });
+    expect(reduce(two, { type: 'ONSLAUGHT', player: 'human', tileKey: planted.key })).toBe(two);
+    const three = withPlayer(two, 'human', { units: 3 });
+    expect(reduce(three, { type: 'ONSLAUGHT', player: 'human', tileKey: keyOf(three, 'human') })).toBe(three); // own tile
+    expect(reduce(three, { type: 'ONSLAUGHT', player: 'ai', tileKey: planted.key })).toBe(three); // off turn
+  });
+});
+
 describe('army cards', () => {
   const play = (s: GameState, player: PlayerId, subtype: string, seed = 1): GameState => {
     const card: Card = { id: `${subtype}-0`, type: 'event', subtype };
@@ -199,5 +260,55 @@ describe('ai army policy', () => {
     expect(pickAiCard(hand(['treason']))).toBeNull(); // human has no units
     expect(pickAiCard(hand(['treason', 'desertion']))).toBeNull();
     expect(pickAiCard(withPlayer(hand(['treason']), 'human', { units: 1 }))?.subtype).toBe('treason');
+  });
+
+  it('aiWantsOnslaught needs three units and an entrenched (garrison 4+) target', () => {
+    const base = withPlayer(fullSetup(), 'ai', { units: 0 });
+    expect(aiWantsOnslaught(base)).toBeNull(); // no units
+    const planted = plantEnemy(base, 'ai', 'castle'); // human castle touching AI buildings
+    const entrenched = {
+      ...planted.s,
+      board: planted.s.board.map((t) => (coordKey(t.coord) === planted.key ? { ...t, garrisonBonus: 1 } : t)),
+    };
+    expect(aiWantsOnslaught(withPlayer(entrenched, 'ai', { units: 2 }))).toBeNull();
+    expect(aiWantsOnslaught(withPlayer(entrenched, 'ai', { units: 3 }))).toBe(planted.key);
+    // A bare farm (garrison 1) is below the raze threshold.
+    const bare = plantEnemy(base, 'ai', 'farm');
+    expect(aiWantsOnslaught(withPlayer(bare.s, 'ai', { units: 3 }))).toBeNull();
+  });
+
+  it('aiWantsFortify shores up exposed buildings only when invasion is off the table', () => {
+    // A human castle entrenched to garrison 4, flanked by an AI manor and farm.
+    const s: GameState = {
+      ...fullSetup(),
+      board: [
+        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle', owner: 'human' }, hasBandit: false, garrisonBonus: 1 },
+        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor', owner: 'ai' }, hasBandit: false, garrisonBonus: 0 },
+        { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm', owner: 'ai' }, hasBandit: false, garrisonBonus: 0 },
+      ],
+    };
+    const two = withPlayer(s, 'ai', { units: 2 });
+    expect(aiInvasionTarget(two)).toBeNull(); // the g4 castle is out of the ≤ 3 filter
+    expect(aiWantsFortify(two)).toBe('1,0'); // the manor (1★) outranks the farm (0★)
+    expect(aiWantsFortify(withPlayer(s, 'ai', { units: 1 }))).toBeNull(); // too few units
+    const capped = { ...two, board: two.board.map((t) => ({ ...t, garrisonBonus: 2 })) };
+    expect(aiWantsFortify(capped)).toBeNull(); // everything already at the cap
+  });
+
+  it('aiDecide razes an entrenched target, and fortifies when war stalls', () => {
+    const board: Tile[] = [
+      { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, garrisonBonus: 1 },
+      { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, garrisonBonus: 0 },
+      { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, garrisonBonus: 0 },
+    ];
+    const mk = (units: number): GameState => ({
+      ...withPlayer(zeroed(fullSetup()), 'ai', { units, recruitedThisTurn: 4 }),
+      board,
+    });
+    const three = reduce(mk(3), { type: 'ADVANCE_TURN', seed: 1 });
+    expect(three.currentPlayer).toBe('ai');
+    expect(aiDecide(three)?.type).toBe('ONSLAUGHT');
+    const two = reduce(mk(2), { type: 'ADVANCE_TURN', seed: 1 });
+    expect(aiDecide(two)?.type).toBe('FORTIFY');
   });
 });

@@ -94,6 +94,7 @@ export function generateBoard(rng: () => number = Math.random): Tile[] {
     numberToken: null,
     building: null,
     hasBandit: false,
+    garrisonBonus: 0,
   }));
   tiles.push({
     coord: center,
@@ -101,6 +102,7 @@ export function generateBoard(rng: () => number = Math.random): Tile[] {
     numberToken: null,
     building: null,
     hasBandit: false,
+    garrisonBonus: 0,
   });
 
   const nonDesert = tiles.filter((t) => t.province !== 'desert');

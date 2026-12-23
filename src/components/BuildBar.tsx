@@ -1,6 +1,6 @@
-import type { BuildingType, GameState, Resource } from '../types';
+import type { BuildingType, GameState, Resource, WarMode } from '../types';
 import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCE_ART } from '../types';
-import { buildTargets, invadeTargets, PRODUCTION } from '../rules';
+import { buildTargets, fortifyTargets, invadeTargets, PRODUCTION } from '../rules';
 import { canPay } from '../trade';
 
 const BUILD_INFO: Record<BuildingType, { hint: string }> = {
@@ -16,8 +16,8 @@ interface BuildBarProps {
   mode: BuildingType | null;
   onMode: (mode: BuildingType | null) => void;
   onRecruit: () => void;
-  invadeActive: boolean;
-  onInvadeMode: () => void;
+  warMode: WarMode | null;
+  onWarMode: (mode: WarMode | null) => void;
 }
 
 /**
@@ -26,12 +26,14 @@ interface BuildBarProps {
  * Buttons are disabled unless it's your turn and at least one legal target exists (which also
  * implies you can afford the cost, since buildTargets checks canAfford).
  */
-export function BuildBar({ state, mode, onMode, onRecruit, invadeActive, onInvadeMode }: BuildBarProps) {
+export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }: BuildBarProps) {
   const myTurn = state.phase === 'playing' && state.currentPlayer === 'human';
   const p = state.players.human;
   const owned = state.board.filter((t) => t.building?.owner === 'human').length;
   const canRecruit = myTurn && canPay(p, RECRUIT_COST) && p.recruitedThisTurn < owned;
   const canInvade = myTurn && p.units > 0 && invadeTargets(state, 'human').length > 0;
+  const canFortify = myTurn && p.units > 0 && fortifyTargets(state, 'human').length > 0;
+  const canRaze = myTurn && p.units >= 3 && invadeTargets(state, 'human').length > 0;
   return (
     <div className="buildbar">
       {ORDER.map((b) => {
@@ -84,15 +86,39 @@ export function BuildBar({ state, mode, onMode, onRecruit, invadeActive, onInvad
       </button>
       <button
         type="button"
-        className={`buildbar__btn${invadeActive ? ' buildbar__btn--active' : ''}`}
+        className={`buildbar__btn${warMode === 'invade' ? ' buildbar__btn--active' : ''}`}
         disabled={!canInvade}
         title={canInvade ? 'Tap a glowing enemy tile to commit a unit' : 'no invasion targets right now'}
-        onClick={onInvadeMode}
+        onClick={() => onWarMode(warMode === 'invade' ? null : 'invade')}
       >
         <span className="buildbar__name">
           Invade <span className="buildbar__prod">⚔{p.units}</span>
         </span>
         <span className="buildbar__cost">garrison: farm 1 · manor 2 · castle 3</span>
+      </button>
+      <button
+        type="button"
+        className={`buildbar__btn${warMode === 'fortify' ? ' buildbar__btn--active' : ''}`}
+        disabled={!canFortify}
+        title={canFortify ? 'Tap one of your glowing buildings: 1 unit → +1 garrison (max +2)' : 'no buildings to fortify right now'}
+        onClick={() => onWarMode(warMode === 'fortify' ? null : 'fortify')}
+      >
+        <span className="buildbar__name">
+          Fortify <span className="buildbar__prod">⚔{p.units}</span>
+        </span>
+        <span className="buildbar__cost">1 unit → +1 garrison</span>
+      </button>
+      <button
+        type="button"
+        className={`buildbar__btn${warMode === 'onslaught' ? ' buildbar__btn--active' : ''}`}
+        disabled={!canRaze}
+        title={canRaze ? 'Tap a glowing enemy building to raze it' : 'need 3 units and an adjacent enemy building'}
+        onClick={() => onWarMode(warMode === 'onslaught' ? null : 'onslaught')}
+      >
+        <span className="buildbar__name">
+          Raze <span className="buildbar__prod">⚔{p.units}</span>
+        </span>
+        <span className="buildbar__cost">3 units → destroy a building</span>
       </button>
     </div>
   );
