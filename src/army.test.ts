@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { reduce } from './game';
 import { fullSetup } from './testutil';
 import { aiDecide, aiInvasionTarget, aiWantsDeploy, aiWantsOnslaught, aiWantsRecruit, pickAiCard } from './ai';
-import { attackableTargets, canBuild, garrisonOf, victoryPoints } from './rules';
+import { attackableTargets, canBuild, checkWinner, garrisonOf, victoryPoints } from './rules';
 import { neighbors } from './board';
 import { mulberry32 } from './rng';
 import { newDeck } from './deck';
-import type { BuildingType, Card, GameState, PlayerId } from './types';
+import type { BuildingType, Card, GameState, PlayerId, Tile } from './types';
 import { RECRUIT_COST, coordKey } from './types';
 
 const rollOf = (seed: number): number => 1 + Math.floor(mulberry32(seed)() * 6);
@@ -98,11 +98,23 @@ describe('invade', () => {
   it('the bandit on the target adds +1 to its garrison', () => {
     const planted = plantEnemy(fullSetup(), 'human', 'manor');
     const s = stage(withPlayer(planted.s, 'human', { units: 1 }), keyOf(planted.s, 'human'), 1);
-    expect(rollOf(seedForRoll(2))).toBe(2);
-    const bare = reduce(s, { type: 'INVADE', player: 'human', tileKey: planted.key, seed: seedForRoll(2) });
-    expect(bare.board.find((t) => coordKey(t.coord) === planted.key)!.building?.owner).toBe('human'); // 2 ≥ manor 2
+    expect(rollOf(seedForRoll(3))).toBe(3);
+    const bare = reduce(s, { type: 'INVADE', player: 'human', tileKey: planted.key, seed: seedForRoll(3) });
+    expect(bare.board.find((t) => coordKey(t.coord) === planted.key)!.building?.owner).toBe('human'); // 3 beats manor 2
     const blocked = { ...bare, board: bare.board.map((t) => (coordKey(t.coord) === planted.key ? { ...t, hasBandit: true } : t)) };
     expect(garrisonOf(blocked.board.find((t) => coordKey(t.coord) === planted.key)!)).toBe(3);
+  });
+
+  it('an invasion must beat the garrison — tying it repels the attacker', () => {
+    const planted = plantEnemy(fullSetup(), 'human', 'manor'); // AI manor, garrison 2
+    const s = stage(withPlayer(planted.s, 'human', { units: 1 }), keyOf(planted.s, 'human'), 1);
+    // roll exactly equal to the garrison no longer takes the tile
+    const tied = reduce(s, { type: 'INVADE', player: 'human', tileKey: planted.key, seed: seedForRoll(2) });
+    expect(tied.message).toMatch(/falls against the garrison/i);
+    expect(tied.board.find((t) => coordKey(t.coord) === planted.key)!.building?.owner).toBe('ai');
+    // one higher does
+    const beaten = reduce(s, { type: 'INVADE', player: 'human', tileKey: planted.key, seed: seedForRoll(3) });
+    expect(beaten.board.find((t) => coordKey(t.coord) === planted.key)!.building?.owner).toBe('human');
   });
 
   it('refuses unstaged attacks, illegal targets, and off-turn invasions', () => {
@@ -169,18 +181,21 @@ describe('deploy', () => {
   });
 });
 
-describe('onslaught', () => {
-  // A human castle (0,0) and human farm (0,-1) both touch the AI manor (1,-1),
-  // so the manor can be flanked by up to four deployed units (two per tile).
-  const flanked = (castle: number, farm: number): GameState => ({
-    ...fullSetup(),
-    board: [
-      { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle },
-      { coord: { q: 0, r: -1 }, province: 'farmland', numberToken: 4, building: { type: 'farm' as const, owner: 'human' as const }, hasBandit: false, deployed: farm },
-      { coord: { q: 1, r: -1 }, province: 'mine', numberToken: 2, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: 0 },
-    ],
-  });
+/**
+ * A human castle (0,0) and human farm (0,-1) both touch the AI manor (1,-1), so the manor can
+ * be flanked by up to four deployed units (two per tile). The AI's second building sits at (1,0).
+ */
+const flanked = (castle: number, farm: number): GameState => ({
+  ...fullSetup(),
+  board: [
+    { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle },
+    { coord: { q: 0, r: -1 }, province: 'farmland', numberToken: 4, building: { type: 'farm' as const, owner: 'human' as const }, hasBandit: false, deployed: farm },
+    { coord: { q: 1, r: -1 }, province: 'mine', numberToken: 2, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: 0 },
+    { coord: { q: 1, r: 0 }, province: 'pasture', numberToken: 8, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, deployed: 0 },
+  ] as Tile[],
+});
 
+describe('onslaught', () => {
   it('razes a flanked enemy building for three staged units, leaving the tile empty', () => {
     const s = withPlayer(flanked(2, 1), 'human', { units: 3 });
     const before = victoryPoints(s.board, 'ai');
@@ -191,6 +206,7 @@ describe('onslaught', () => {
     expect(razed.message).toContain('razes');
     // The razed tile touches human buildings, so it is legal ground to rebuild on.
     expect(canBuild(razed, 'human', '1,-1', 'farm')).toBe(true);
+    expect(razed.phase).toBe('playing'); // the AI still holds a building, so the match goes on
   });
 
   it('refuses with fewer than three staged units, on own tiles, and off turn', () => {
@@ -199,6 +215,38 @@ describe('onslaught', () => {
     const three = withPlayer(flanked(2, 1), 'human', { units: 3 });
     expect(reduce(three, { type: 'ONSLAUGHT', player: 'human', tileKey: keyOf(three, 'human') })).toBe(three); // own tile
     expect(reduce(three, { type: 'ONSLAUGHT', player: 'ai', tileKey: '1,-1' })).toBe(three); // off turn
+  });
+});
+
+describe('losing your last settlement', () => {
+  /** Leave `pid` holding only the building at `keepKey`; clear all of their others. */
+  const keepOnly = (s: GameState, pid: PlayerId, keepKey: string): GameState => ({
+    ...s,
+    board: s.board.map((t) =>
+      coordKey(t.coord) === keepKey || t.building?.owner !== pid ? t : { ...t, building: null, deployed: 0 },
+    ),
+  });
+
+  it('an invasion that takes the last enemy building ends the match', () => {
+    const planted = plantEnemy(fullSetup(), 'human', 'farm');
+    const s = stage(withPlayer(keepOnly(planted.s, 'ai', planted.key), 'human', { units: 1 }), keyOf(planted.s, 'human'), 1);
+    const won = reduce(s, { type: 'INVADE', player: 'human', tileKey: planted.key, seed: seedForRoll(6) });
+    expect(won.phase).toBe('ended');
+    expect(won.winner).toBe('human');
+    expect(won.message).toMatch(/last settlement/i);
+  });
+
+  it('razing the last enemy building ends the match', () => {
+    // the human castle and farm flank the AI manor with 2 + 1 staged units
+    const s = withPlayer(keepOnly(flanked(2, 1), 'ai', '1,-1'), 'human', { units: 3 });
+    const razed = reduce(s, { type: 'ONSLAUGHT', player: 'human', tileKey: '1,-1' });
+    expect(razed.board.find((t) => coordKey(t.coord) === '1,-1')!.building).toBeNull();
+    expect(razed.phase).toBe('ended');
+    expect(razed.winner).toBe('human');
+  });
+
+  it('a player who still holds a building is not out', () => {
+    expect(checkWinner(fullSetup())).toBeNull();
   });
 });
 

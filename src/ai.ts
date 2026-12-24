@@ -150,6 +150,9 @@ export function aiWantsDeploy(state: GameState): string | null {
  * Decide the AI's next action for the current state (one action per decision, so each
  * step is visible and paced by the caller). Returns null when the AI should wait.
  *
+ * Order-costing actions are only offered while `ordersLeft.ai` lasts; once the budget is
+ * spent the AI rolls and passes, exactly as the human must.
+ *
  * Placeholders the caller must fill in: the `seed` fields (fresh random seed) and the
  * ROLL_DICE value/individual (the actual dice).
  */
@@ -165,31 +168,35 @@ export function aiDecide(state: GameState): GameAction | null {
 
   if (state.dice.individual !== null) return { type: 'ADVANCE_TURN', seed: 0 };
 
-  // Build greedily, highest tier first.
-  const castle = buildTargets(state, 'ai', 'castle');
-  if (castle.length > 0) return { type: 'UPGRADE', player: 'ai', tileKey: castle[0]!, to: 'castle' };
-  const manor = buildTargets(state, 'ai', 'manor');
-  if (manor.length > 0) return { type: 'UPGRADE', player: 'ai', tileKey: manor[0]!, to: 'manor' };
-  const farm = buildTargets(state, 'ai', 'farm');
-  if (farm.length > 0) return { type: 'BUILD', player: 'ai', tileKey: bestTile(state, farm), building: 'farm' };
+  // Everything below costs an order. When the budget runs out the AI stops acting, rolls,
+  // and passes — the same squeeze the human is under.
+  if (state.ordersLeft.ai > 0) {
+    // Build greedily, highest tier first.
+    const castle = buildTargets(state, 'ai', 'castle');
+    if (castle.length > 0) return { type: 'UPGRADE', player: 'ai', tileKey: castle[0]!, to: 'castle' };
+    const manor = buildTargets(state, 'ai', 'manor');
+    if (manor.length > 0) return { type: 'UPGRADE', player: 'ai', tileKey: manor[0]!, to: 'manor' };
+    const farm = buildTargets(state, 'ai', 'farm');
+    if (farm.length > 0) return { type: 'BUILD', player: 'ai', tileKey: bestTile(state, farm), building: 'farm' };
 
-  // Raise troops, then invade — both before trading, since war beats haggling.
-  if (aiWantsRecruit(state)) return { type: 'RECRUIT', player: 'ai' };
-  const invade = aiInvasionTarget(state);
-  if (invade) return { type: 'INVADE', player: 'ai', tileKey: invade, seed: 0 };
+    // Raise troops, then invade — both before trading, since war beats haggling.
+    if (aiWantsRecruit(state)) return { type: 'RECRUIT', player: 'ai' };
+    const invade = aiInvasionTarget(state);
+    if (invade) return { type: 'INVADE', player: 'ai', tileKey: invade, seed: 0 };
 
-  // Overwhelm an entrenched target, or forward-deploy when war stalls.
-  const raze = aiWantsOnslaught(state);
-  if (raze) return { type: 'ONSLAUGHT', player: 'ai', tileKey: raze };
-  const dep = aiWantsDeploy(state);
-  if (dep) return { type: 'DEPLOY', player: 'ai', tileKey: dep };
+    // Overwhelm an entrenched target, or forward-deploy when war stalls.
+    const raze = aiWantsOnslaught(state);
+    if (raze) return { type: 'ONSLAUGHT', player: 'ai', tileKey: raze };
+    const dep = aiWantsDeploy(state);
+    if (dep) return { type: 'DEPLOY', player: 'ai', tileKey: dep };
 
-  // Dangle a trade: sell what it sits on in surplus, ask for what it lacks (at most once per turn).
-  const proposal = aiTradeProposal(state);
-  if (proposal) return { type: 'PROPOSE_TRADE', player: 'ai', offer: proposal };
+    // Dangle a trade: sell what it sits on in surplus, ask for what it lacks (at most once per turn).
+    const proposal = aiTradeProposal(state);
+    if (proposal) return { type: 'PROPOSE_TRADE', player: 'ai', offer: proposal };
 
-  const card = pickAiCard(state);
-  if (card) return { type: 'PLAY_CARD', player: 'ai', cardId: card.id, seed: 0 };
+    const card = pickAiCard(state);
+    if (card) return { type: 'PLAY_CARD', player: 'ai', cardId: card.id, seed: 0 };
+  }
 
   return { type: 'ROLL_DICE', value: 7, individual: [3, 4], seed: 0 };
 }

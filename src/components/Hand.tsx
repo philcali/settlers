@@ -28,6 +28,7 @@ export function Hand({ state, onPlayCard }: { state: GameState; onPlayCard: (car
   const me = state.players.human;
   const ai = state.players.ai;
   const myTurn = state.phase === 'playing' && state.currentPlayer === 'human';
+  const hasOrders = myTurn && state.ordersLeft.human > 0;
 
   const [revealing, setRevealing] = useState(false);
   const seenNonce = useRef(0);
@@ -43,11 +44,13 @@ export function Hand({ state, onPlayCard }: { state: GameState; onPlayCard: (car
   return (
     <section className="hand">
       <div className="hand__row">
-        <span className="hand__label">{myTurn ? 'Your hand — click to play' : 'Your hand'}</span>
+        <span className="hand__label">
+          {myTurn ? (hasOrders ? 'Your hand — click to play (1 order each)' : 'Your hand — no orders left') : 'Your hand'}
+        </span>
         <div className="hand__cards">
           {me.hand.length === 0 && <span className="hand__empty">No cards — you draw one at the start of each turn.</span>}
           {me.hand.map((c) => (
-            <FaceUpCard key={c.id} card={c} disabled={!myTurn} onClick={() => onPlayCard(c.id)} />
+            <FaceUpCard key={c.id} card={c} disabled={!hasOrders} onClick={() => onPlayCard(c.id)} />
           ))}
         </div>
       </div>

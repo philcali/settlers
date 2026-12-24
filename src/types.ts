@@ -5,6 +5,12 @@ export type Resource = 'wood' | 'stone' | 'grain' | 'ore' | 'livestock';
 export type BuildingType = 'farm' | 'manor' | 'castle';
 export type CardType = 'resource' | 'title' | 'event';
 export type PlayerId = 'human' | 'ai';
+
+/**
+ * Board shape chosen when a match starts. Each variant is a distinct set of hex
+ * coords, not just a different count — see `variantCoords` in board.ts.
+ */
+export type BoardVariant = 'classic' | 'large' | 'corridor';
 export type GamePhase = 'setup' | 'playing' | 'ended';
 export type TurnPhase = 'draw' | 'play' | 'build' | 'roll';
 
@@ -121,6 +127,10 @@ export interface GameState {
   aiOfferedTrade: boolean;
   /** Set when the AI has already invaded this turn (AI invades at most once per turn). */
   aiInvaded: boolean;
+  /** Orders each player may still spend this turn; refilled for the incoming player on ADVANCE_TURN. */
+  ordersLeft: Record<PlayerId, number>;
+  /** The board shape this match is playing on. */
+  variant: BoardVariant;
 }
 
 // --- Actions ---
@@ -129,7 +139,7 @@ export interface GameState {
 export type WarMode = 'invade' | 'deploy' | 'onslaught';
 
 export type GameAction =
-  | { type: 'NEW_GAME'; seed: number }
+  | { type: 'NEW_GAME'; seed: number; variant?: BoardVariant }
   | { type: 'PLACE_BUILDING'; player: PlayerId; tileKey: string }
   | { type: 'ADD_RESOURCES'; player: PlayerId; resources: Partial<Record<Resource, number>> }
   | { type: 'REMOVE_RESOURCES'; player: PlayerId; resources: Partial<Record<Resource, number>> }
@@ -193,6 +203,14 @@ export const GARRISON: Record<BuildingType, number> = { farm: 1, manor: 2, castl
 export const BANK_RATE = 3;
 
 export const VICTORY_POINTS = 10;
+
+/**
+ * Orders a player may spend on their turn. Every meaningful action — build, upgrade,
+ * play a card, recruit, deploy, invade, raze, and any trade — costs exactly one, so
+ * the budget forces a choice between expanding, warring, and haggling. Rolling, moving
+ * the bandit after a 7, answering an AI offer, and ending the turn are free.
+ */
+export const ORDERS_PER_TURN = 3;
 
 export interface CardSpec {
   type: CardType;

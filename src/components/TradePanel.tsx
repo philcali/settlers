@@ -59,11 +59,12 @@ export function TradePanel({ state, onClose, onBankTrade, onPropose, onRespond }
   const [bankGet, setBankGet] = useState<Resource | null>(null);
 
   const myTurn = state.phase === 'playing' && state.currentPlayer === 'human';
+  const hasOrders = myTurn && state.ordersLeft.human > 0;
   const mine = state.players.human.resources;
   const pending = state.pendingOffer;
   const bankTotal = offerCount(bankGive);
-  const bankReady = myTurn && bankTotal === BANK_RATE && bankGet !== null;
-  const proposeReady = myTurn && offerCount(give) > 0 && canPay(state.players.human, give);
+  const bankReady = hasOrders && bankTotal === BANK_RATE && bankGet !== null;
+  const proposeReady = hasOrders && offerCount(give) > 0 && canPay(state.players.human, give);
 
   return (
     <div className="trade" role="dialog" aria-modal="true" aria-label="Trade">
@@ -105,12 +106,13 @@ export function TradePanel({ state, onClose, onBankTrade, onPropose, onRespond }
         <section className="trade__section">
           <h3>Negotiate with the AI</h3>
           <p className="trade__hint">
-            The AI weighs your offer against its building plans: it sells surplus and guards shortages.
+            The AI weighs your offer against its building plans: it sells surplus and guards shortages. Proposing
+            costs an order — even when the AI refuses.
           </p>
           <span className="trade__label">You give</span>
-          <Chips side={give} onBump={(r, d) => setGive((s) => bump(s, r, d))} canAdd={(r) => myTurn && (give[r] ?? 0) < mine[r]} />
+          <Chips side={give} onBump={(r, d) => setGive((s) => bump(s, r, d))} canAdd={(r) => hasOrders && (give[r] ?? 0) < mine[r]} />
           <span className="trade__label">You ask for</span>
-          <Chips side={ask} onBump={(r, d) => setAsk((s) => bump(s, r, d))} canAdd={() => myTurn} />
+          <Chips side={ask} onBump={(r, d) => setAsk((s) => bump(s, r, d))} canAdd={() => hasOrders} />
           <div className="trade__row">
             <button type="button" className="trade__btn trade__btn--go" disabled={!proposeReady} onClick={() => onPropose({ from: 'human', give, receive: ask })}>
               Propose
@@ -126,7 +128,7 @@ export function TradePanel({ state, onClose, onBankTrade, onPropose, onRespond }
           <Chips
             side={bankGive}
             onBump={(r, d) => setBankGive((s) => bump(s, r, d))}
-            canAdd={(r) => myTurn && bankTotal < BANK_RATE && (bankGive[r] ?? 0) < mine[r]}
+            canAdd={(r) => hasOrders && bankTotal < BANK_RATE && (bankGive[r] ?? 0) < mine[r]}
           />
           <span className="trade__label">Receive</span>
           <div className="trade__picks">

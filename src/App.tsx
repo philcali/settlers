@@ -189,7 +189,7 @@ export default function App() {
       <HUD
         state={state}
         rolling={rolling}
-        onNewGame={() => dispatch({ type: 'NEW_GAME', seed: randomSeed() })}
+        onNewGame={(variant) => dispatch({ type: 'NEW_GAME', seed: randomSeed(), variant })}
         onRoll={handleRoll}
         onEndTurn={() => dispatch({ type: 'ADVANCE_TURN', seed: randomSeed() })}
         onTrade={() => setTradeOpen(true)}
@@ -223,7 +223,7 @@ export default function App() {
           onRespond={handleRespond}
         />
       )}
-      <VictoryOverlay state={state} onPlayAgain={() => dispatch({ type: 'NEW_GAME', seed: randomSeed() })} />
+      <VictoryOverlay state={state} onPlayAgain={() => dispatch({ type: 'NEW_GAME', seed: randomSeed(), variant: state.variant })} />
     </div>
   );
 }

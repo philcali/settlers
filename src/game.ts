@@ -1,4 +1,5 @@
 import type {
+  BoardVariant,
   BuildingType,
   GameAction,
   GameState,
@@ -9,7 +10,7 @@ import type {
   Tile,
   TradeOffer,
 } from './types';
-import { BUILDING_COSTS, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey, keyToCoord } from './types';
+import { BUILDING_COSTS, ORDERS_PER_TURN, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey, keyToCoord } from './types';
 import { generateBoard } from './board';
 import { draw, newDeck } from './deck';
 import { mulberry32 } from './rng';
@@ -49,9 +50,9 @@ function consumeDeployed(board: Tile[], player: PlayerId, aroundKey: string, n: 
   return left === 0 ? next : null;
 }
 
-export function createGame(seed: number): GameState {
+export function createGame(seed: number, variant: BoardVariant = 'classic'): GameState {
   const rng = mulberry32(seed);
-  const board = generateBoard(rng).map((t) => (t.province === 'desert' ? { ...t, hasBandit: true } : t));
+  const board = generateBoard(variant, rng).map((t) => (t.province === 'desert' ? { ...t, hasBandit: true } : t));
   const empty = (): Record<Resource, number> => ({ wood: 0, stone: 0, grain: 0, ore: 0, livestock: 0 });
   return {
     phase: 'setup',
@@ -76,6 +77,8 @@ export function createGame(seed: number): GameState {
     pendingOffer: null,
     aiOfferedTrade: false,
     aiInvaded: false,
+    ordersLeft: { human: ORDERS_PER_TURN, ai: ORDERS_PER_TURN },
+    variant,
   };
 }
 
@@ -88,6 +91,30 @@ function addStarter(p: PlayerState): PlayerState {
   for (const [res, n] of Object.entries(STARTER) as [Resource, number][]) resources[res] += n;
   return { ...p, resources };
 }
+
+/** Does `player` still have an order to spend this turn? */
+const hasOrder = (state: GameState, player: PlayerId): boolean => state.ordersLeft[player] > 0;
+
+/** Consume one order from `player`'s budget. Only ever called once an action is known legal. */
+function spendOrder(state: GameState, player: PlayerId): GameState {
+  return { ...state, ordersLeft: { ...state.ordersLeft, [player]: Math.max(0, state.ordersLeft[player] - 1) } };
+}
+
+/** How the match ended, worded for whoever lost it — a wipe-out is called out explicitly. */
+function endMessage(winner: PlayerId, board: Tile[]): string {
+  const loser: PlayerId = winner === 'human' ? 'ai' : 'human';
+  const wiped = !board.some((t) => t.building?.owner === loser);
+  if (winner === 'human') {
+    return wiped ? 'The AI has lost its last settlement — you take the realm! 🎉' : 'You win! 🎉';
+  }
+  return wiped ? 'Your last settlement has fallen — the AI takes the realm.' : 'The AI wins this time.';
+}
+
+/** The refusal shown when an order-costing action is attempted with an empty budget. */
+const noOrders = (state: GameState): GameState => ({
+  ...state,
+  message: `No orders left this turn — ${ORDERS_PER_TURN} per turn. End your turn to refill.`,
+});
 
 function placeBuilding(
   state: GameState,
@@ -108,11 +135,7 @@ function placeBuilding(
     players: { ...state.players, [player]: { ...state.players[player], resources } },
     phase: winner ? 'ended' : state.phase,
     winner,
-    message: winner
-      ? winner === 'human'
-        ? 'You win! 🎉'
-        : 'The AI wins this time.'
-      : `${player === 'human' ? 'You' : 'AI'} built a ${type}.`,
+    message: winner ? endMessage(winner, board) : `${player === 'human' ? 'You' : 'AI'} built a ${type}.`,
     log: pushLog(state, player, `built ${type} at ${tileKey}`),
   };
 }
@@ -120,7 +143,7 @@ function placeBuilding(
 export function reduce(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case 'NEW_GAME':
-      return createGame(action.seed);
+      return createGame(action.seed, action.variant ?? 'classic');
 
     case 'PLACE_BUILDING': {
       const { player, tileKey } = action;
@@ -156,6 +179,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
           players: { human, ai },
           deck,
           message: 'Setup complete — starter resources granted. Roll the dice!',
+          ordersLeft: { human: ORDERS_PER_TURN, ai: ORDERS_PER_TURN },
           log: [...log, { turn: state.turnCount, player: null, action: 'both players drew 2 cards' }],
         };
       }
@@ -201,14 +225,16 @@ export function reduce(state: GameState, action: GameAction): GameState {
 
     case 'BUILD': {
       if (!canBuild(state, action.player, action.tileKey, action.building)) return state;
-      return placeBuilding(state, action.player, action.tileKey, action.building);
+      if (!hasOrder(state, action.player)) return noOrders(state);
+      return spendOrder(placeBuilding(state, action.player, action.tileKey, action.building), action.player);
     }
 
     case 'UPGRADE': {
       if (!canUpgrade(state, action.player, action.tileKey, action.to)) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
       const next = placeBuilding(state, action.player, action.tileKey, action.to);
-      if (next === state || next.winner) return next; // keep the victory message
-      return { ...next, message: `${action.player === 'human' ? 'You' : 'AI'} upgraded to a ${action.to}.` };
+      if (next === state || next.winner) return spendOrder(next, action.player);
+      return spendOrder({ ...next, message: `${action.player === 'human' ? 'You' : 'AI'} upgraded to a ${action.to}.` }, action.player);
     }
 
     case 'MOVE_BANDIT': {
@@ -250,6 +276,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
         aiPlayedCard: false,
         aiOfferedTrade: false,
         aiInvaded: false,
+        ordersLeft: { ...base.ordersLeft, [next]: ORDERS_PER_TURN },
         players: {
           ...base.players,
           [next]: { ...base.players[next], hand: [...base.players[next].hand, ...drawn.drawn], recruitedThisTurn: 0 },
@@ -264,15 +291,19 @@ export function reduce(state: GameState, action: GameAction): GameState {
       if (state.phase !== 'playing' || state.currentPlayer !== player) return state;
       const card = state.players[player].hand.find((c) => c.id === cardId);
       if (!card) return state;
+      if (!hasOrder(state, player)) return noOrders(state);
       const rng = mulberry32(seed);
       const next = applyCard(state, player, card, rng);
       const who = player === 'human' ? 'You' : 'AI';
-      return {
-        ...next,
-        aiPlayedCard: player === 'ai' ? true : state.aiPlayedCard,
-        message: `${who} played ${cardName(card)} — ${describeCard(card, state, player)}.`,
-        log: pushLog(state, player, `played ${cardName(card)}`),
-      };
+      return spendOrder(
+        {
+          ...next,
+          aiPlayedCard: player === 'ai' ? true : state.aiPlayedCard,
+          message: `${who} played ${cardName(card)} — ${describeCard(card, state, player)}.`,
+          log: pushLog(state, player, `played ${cardName(card)}`),
+        },
+        player,
+      );
     }
 
     case 'ROLL_DICE': {
@@ -331,16 +362,20 @@ export function reduce(state: GameState, action: GameAction): GameState {
       const give = sanitizeSide(action.give);
       if (offerCount(give) !== BANK_RATE) return state;
       if (!canPay(state.players[action.player], give)) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
       const resources = { ...state.players[action.player].resources };
       for (const r of RESOURCES) resources[r] -= give[r] ?? 0;
       resources[action.receive] += 1;
       const who = action.player === 'human' ? 'You' : 'The AI';
-      return {
-        ...state,
-        players: { ...state.players, [action.player]: { ...state.players[action.player], resources } },
-        message: `${who} traded at the market: ${fmtSide(give)} → 1 ${action.receive}.`,
-        log: pushLog(state, action.player, `market trade: ${fmtSide(give)} → 1 ${action.receive}`),
-      };
+      return spendOrder(
+        {
+          ...state,
+          players: { ...state.players, [action.player]: { ...state.players[action.player], resources } },
+          message: `${who} traded at the market: ${fmtSide(give)} → 1 ${action.receive}.`,
+          log: pushLog(state, action.player, `market trade: ${fmtSide(give)} → 1 ${action.receive}`),
+        },
+        action.player,
+      );
     }
 
     case 'PROPOSE_TRADE': {
@@ -356,39 +391,55 @@ export function reduce(state: GameState, action: GameAction): GameState {
         if (!canPay(state.players.human, offer.give)) {
           return { ...state, message: 'You cannot afford that offer.' };
         }
+        // Proposing costs an order whatever the AI answers: the refusal itself is information,
+        // so probing the AI's wants cannot be done for free.
+        if (!hasOrder(state, 'human')) return noOrders(state);
         const v = evaluateAiTrade(state, offer);
         if (v.verdict === 'accept') {
           const next = executeOffer(state, offer);
-          return {
-            ...next,
-            message: `Trade struck — you gave ${fmtSide(offer.give)} and received ${fmtSide(offer.receive)}.`,
-            log: pushLog(state, 'human', `traded with the AI: ${fmtSide(offer.give)} → ${fmtSide(offer.receive)}`),
-          };
+          return spendOrder(
+            {
+              ...next,
+              message: `Trade struck — you gave ${fmtSide(offer.give)} and received ${fmtSide(offer.receive)}.`,
+              log: pushLog(state, 'human', `traded with the AI: ${fmtSide(offer.give)} → ${fmtSide(offer.receive)}`),
+            },
+            'human',
+          );
         }
         if (v.verdict === 'counter') {
-          return {
-            ...state,
-            pendingOffer: v.counter ?? null,
-            message: `The AI counters: ${v.reason}.`,
-            log: pushLog(state, 'human', `proposed a trade; the AI countered with ${fmtSide(v.counter?.receive ?? {})}`),
-          };
+          return spendOrder(
+            {
+              ...state,
+              pendingOffer: v.counter ?? null,
+              message: `The AI counters: ${v.reason}.`,
+              log: pushLog(state, 'human', `proposed a trade; the AI countered with ${fmtSide(v.counter?.receive ?? {})}`),
+            },
+            'human',
+          );
         }
-        return {
-          ...state,
-          message: `The AI refuses — ${v.reason}.`,
-          log: pushLog(state, 'human', `proposed a trade; the AI refused (${v.reason})`),
-        };
+        return spendOrder(
+          {
+            ...state,
+            message: `The AI refuses — ${v.reason}.`,
+            log: pushLog(state, 'human', `proposed a trade; the AI refused (${v.reason})`),
+          },
+          'human',
+        );
       }
 
       // The AI dangles an offer; the human answers it on their own turn.
       if (state.currentPlayer !== 'ai' || state.aiOfferedTrade) return state;
-      return {
-        ...state,
-        pendingOffer: offer,
-        aiOfferedTrade: true,
-        message: `The AI offers ${fmtSide(offer.give)} for ${fmtSide(offer.receive)} — answer it from the Trade panel.`,
-        log: pushLog(state, 'ai', `offers ${fmtSide(offer.give)} for ${fmtSide(offer.receive)}`),
-      };
+      if (!hasOrder(state, 'ai')) return noOrders(state);
+      return spendOrder(
+        {
+          ...state,
+          pendingOffer: offer,
+          aiOfferedTrade: true,
+          message: `The AI offers ${fmtSide(offer.give)} for ${fmtSide(offer.receive)} — answer it from the Trade panel.`,
+          log: pushLog(state, 'ai', `offers ${fmtSide(offer.give)} for ${fmtSide(offer.receive)}`),
+        },
+        'ai',
+      );
     }
 
     case 'RESPOND_TRADE': {
@@ -426,18 +477,22 @@ export function reduce(state: GameState, action: GameAction): GameState {
       // One unit per owned building per turn, so armies grow at the pace of expansion.
       const owned = state.board.filter((t) => t.building?.owner === action.player).length;
       if (p.recruitedThisTurn >= owned) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
       const resources = { ...p.resources };
       for (const [res, n] of Object.entries(RECRUIT_COST) as [Resource, number][]) resources[res] -= n;
       const who = action.player === 'human' ? 'You' : 'The AI';
-      return {
-        ...state,
-        players: {
-          ...state.players,
-          [action.player]: { ...p, resources, units: p.units + 1, recruitedThisTurn: p.recruitedThisTurn + 1 },
+      return spendOrder(
+        {
+          ...state,
+          players: {
+            ...state.players,
+            [action.player]: { ...p, resources, units: p.units + 1, recruitedThisTurn: p.recruitedThisTurn + 1 },
+          },
+          message: `${who} raise${action.player === 'human' ? '' : 's'} a unit — ${fmtSide(RECRUIT_COST)} paid.`,
+          log: pushLog(state, action.player, 'recruited a unit'),
         },
-        message: `${who} raise${action.player === 'human' ? '' : 's'} a unit — ${fmtSide(RECRUIT_COST)} paid.`,
-        log: pushLog(state, action.player, 'recruited a unit'),
-      };
+        action.player,
+      );
     }
 
     case 'INVADE': {
@@ -446,17 +501,20 @@ export function reduce(state: GameState, action: GameAction): GameState {
       // adjacent to the target. The deployed unit is consumed either way — it either
       // takes the tile or falls to the garrison.
       if (!attackableTargets(state, action.player, 1).includes(action.tileKey)) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
       const staged = consumeDeployed(state.board, action.player, action.tileKey, 1)!;
       const roll = 1 + Math.floor(mulberry32(action.seed)() * 6);
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
       const g = garrisonOf(tile);
       const you = action.player === 'human';
+      // The order is spent either way — the staged unit is committed whether it takes the tile or falls.
+      const spent = spendOrder(state, action.player);
       const next: GameState = {
-        ...state,
+        ...spent,
         board: staged,
-        aiInvaded: action.player === 'ai' ? true : state.aiInvaded,
+        aiInvaded: action.player === 'ai' ? true : spent.aiInvaded,
       };
-      if (roll >= g) {
+      if (roll > g) {
         // Capture: the owner flips and the tile's stationed units are wiped out.
         const board = staged.map((t) =>
           coordKey(t.coord) === action.tileKey
@@ -470,9 +528,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
           phase: winner ? 'ended' : state.phase,
           winner,
           message: winner
-            ? winner === 'human'
-              ? 'You win! 🎉'
-              : 'The AI wins this time.'
+            ? endMessage(winner, board)
             : you
               ? `Your unit takes the ${tile.building!.type}! (${roll} vs garrison ${g})`
               : `The AI's unit takes your ${tile.building!.type}. (${roll} vs garrison ${g})`,
@@ -494,19 +550,23 @@ export function reduce(state: GameState, action: GameAction): GameState {
       if (p.units <= 0) return state;
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey);
       if (!tile?.building || tile.building.owner !== action.player || tile.deployed >= 2) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
       const board = state.board.map((t) =>
         coordKey(t.coord) === action.tileKey ? { ...t, deployed: t.deployed + 1 } : t,
       );
       const you = action.player === 'human';
-      return {
-        ...state,
-        board,
-        players: { ...state.players, [action.player]: { ...p, units: p.units - 1 } },
-        message: you
-          ? `You deploy a unit to your ${tile.building.type} — garrison now ${garrisonOf(tile) + 1}.`
-          : `The AI deploys a unit to its ${tile.building.type}.`,
-        log: pushLog(state, action.player, `deployed a unit to ${action.tileKey}`),
-      };
+      return spendOrder(
+        {
+          ...state,
+          board,
+          players: { ...state.players, [action.player]: { ...p, units: p.units - 1 } },
+          message: you
+            ? `You deploy a unit to your ${tile.building.type} — garrison now ${garrisonOf(tile) + 1}.`
+            : `The AI deploys a unit to its ${tile.building.type}.`,
+          log: pushLog(state, action.player, `deployed a unit to ${action.tileKey}`),
+        },
+        action.player,
+      );
     }
 
     case 'ONSLAUGHT': {
@@ -514,20 +574,30 @@ export function reduce(state: GameState, action: GameAction): GameState {
       // Requires staging: three of your units must already be deployed on tiles adjacent
       // to the target. All three are spent razing the building.
       if (!attackableTargets(state, action.player, 3).includes(action.tileKey)) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
       const staged = consumeDeployed(state.board, action.player, action.tileKey, 3)!;
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
       const board = staged.map((t) =>
         coordKey(t.coord) === action.tileKey ? { ...t, building: null, deployed: 0 } : t,
       );
       const you = action.player === 'human';
-      return {
-        ...state,
-        board,
-        message: you
-          ? `Your vanguard razes the ${tile.building!.type}! The tile lies empty.`
-          : `The AI's vanguard razes your ${tile.building!.type}.`,
-        log: pushLog(state, action.player, `razed ${action.tileKey} (3 deployed units)`),
-      };
+      // Razing the opponent's last settlement ends the match — this case used to go unchecked.
+      const winner = checkWinner({ ...state, board });
+      return spendOrder(
+        {
+          ...state,
+          board,
+          phase: winner ? 'ended' : state.phase,
+          winner,
+          message: winner
+            ? endMessage(winner, board)
+            : you
+              ? `Your vanguard razes the ${tile.building!.type}! The tile lies empty.`
+              : `The AI's vanguard razes your ${tile.building!.type}.`,
+          log: pushLog(state, action.player, `razed ${action.tileKey} (3 deployed units)`),
+        },
+        action.player,
+      );
     }
 
     case 'SET_MESSAGE':

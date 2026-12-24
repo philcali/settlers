@@ -111,6 +111,19 @@ body {
   color: #ffd65a;
 }
 
+.hud__orders {
+  color: #7fd4ff;
+}
+
+.hud__orders--spent {
+  color: #ff8f8f;
+}
+
+.hud__orders-pips {
+  letter-spacing: 1px;
+  font-size: 0.7rem;
+}
+
 .hud__center {
   display: flex;
   flex-direction: column;
@@ -233,6 +246,52 @@ body {
 
 .hud__menu__item--open {
   background: rgba(255, 214, 90, 0.12);
+  color: #ffe9a8;
+}
+
+/* Board-shape picker: a labelled row of mutually exclusive choices. */
+.hud__menu__variant {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: default;
+}
+
+.hud__menu__variant:hover {
+  background: transparent;
+}
+
+.hud__menu__label {
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9a9484;
+}
+
+.hud__menu__choices {
+  display: flex;
+  gap: 4px;
+}
+
+.hud__menu__choice {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8e2d0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.hud__menu__choice:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.hud__menu__choice--on {
+  background: rgba(255, 214, 90, 0.18);
+  border-color: rgba(255, 214, 90, 0.5);
   color: #ffe9a8;
 }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { BuildingType, GameState, PlayerState, Resource } from '../types';
-import { BANK_RATE, BUILDING_COSTS, RESOURCE_ART, VICTORY_POINTS } from '../types';
+import type { BoardVariant, BuildingType, GameState, PlayerState, Resource } from '../types';
+import { VARIANTS } from '../board';
+import { BANK_RATE, BUILDING_COSTS, ORDERS_PER_TURN, RESOURCE_ART, VICTORY_POINTS } from '../types';
 import { PRODUCTION, victoryPoints } from '../rules';
 import { Avatar } from './Avatar';
 import { Dice } from './Dice';
@@ -45,7 +46,7 @@ function PlayerPanel({ state, player }: { state: GameState; player: PlayerState 
 interface HUDProps {
   state: GameState;
   rolling: boolean;
-  onNewGame: () => void;
+  onNewGame: (variant: BoardVariant) => void;
   onRoll: () => void;
   onEndTurn: () => void;
   onTrade: () => void;
@@ -72,6 +73,18 @@ export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn, onTrade }: H
         <div className="hud__turn">
           Turn {state.turnCount} · {phaseLabel}
         </div>
+        {inPlay && (
+          <div
+            className={`hud__orders${state.ordersLeft.human === 0 ? ' hud__orders--spent' : ''}`}
+            title={`${ORDERS_PER_TURN} orders per turn — build, upgrade, play a card, recruit, deploy, invade, raze, and trade each cost one. Rolling and ending your turn are free.`}
+          >
+            <span className="hud__orders-pips">
+              {'●'.repeat(state.ordersLeft.human)}
+              {'○'.repeat(Math.max(0, ORDERS_PER_TURN - state.ordersLeft.human))}
+            </span>{' '}
+            {state.ordersLeft.human} order{state.ordersLeft.human === 1 ? '' : 's'} left
+          </div>
+        )}
         <div className="hud__message">{state.message}</div>
         {inPlay && (
           <div className="hud__actions">
@@ -105,10 +118,11 @@ const costText = (b: BuildingType) =>
     .map(([r, n]) => `${n} ${r}`)
     .join(' + ');
 
-function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void }) {
+function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: BoardVariant) => void }) {
   const [open, setOpen] = useState(false);
   const [howto, setHowto] = useState(false);
   const [log, setLog] = useState(false);
+  const [variant, setVariant] = useState<BoardVariant>(state.variant);
   const recent = [...state.log].slice(-8).reverse();
 
   return (
@@ -124,7 +138,24 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
       </button>
       {open && (
         <div className="hud__menu__panel" role="menu">
-          <button type="button" className="hud__menu__item" role="menuitem" onClick={onNewGame}>
+          <div className="hud__menu__item hud__menu__variant" role="menuitem">
+            <span className="hud__menu__label">Board</span>
+            <div className="hud__menu__choices">
+              {VARIANTS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`hud__menu__choice${variant === v.id ? ' hud__menu__choice--on' : ''}`}
+                  aria-pressed={variant === v.id}
+                  title={v.blurb}
+                  onClick={() => setVariant(v.id)}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="hud__menu__item" role="menuitem" onClick={() => { setOpen(false); onNewGame(variant); }}>
             New game
           </button>
           <button
@@ -138,8 +169,19 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
           {howto && (
             <div className="hud__menu__help">
               <p>
-                Each turn: roll the dice, then play cards and build. Tiles matching your roll pay their
+                <b>Orders:</b> you get {ORDERS_PER_TURN} per turn. Building, upgrading, playing any card, recruiting,
+                deploying, invading, razing, and every trade each cost one — so the interesting question each turn is
+                what <i>not</i> to do. Rolling, moving the bandit after a 7, answering an offer, and ending your turn
+                are free. Unspent orders do not carry over.
+              </p>
+              <p>
+                Each turn: roll the dice, then spend your orders. Tiles matching your roll pay their
                 owner — farm ×{PRODUCTION.farm}, manor ×{PRODUCTION.manor}, castle ×{PRODUCTION.castle}.
+              </p>
+              <p>
+                <b>Boards:</b> pick a shape before starting. Classic is the 19-tile flower. Large runs 37.
+                The Corridor is 15 — two rooms joined by a single-file passage, where the isthmus is the
+                only way across and whoever holds it decides when the war happens.
               </p>
               <p>
                 Roll 7: you steal 1 of their resources, then move the bandit onto one of the opponent&apos;s
@@ -153,8 +195,8 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
                 <b>Army:</b> recruit a unit for 1 ore + 1 wood (at most one per building you own, per turn) — recruits
                 join your reserve pool. Deploy teleports a reserve unit onto one of your buildings (max 2 per tile):
                 each deployed unit adds +1 to that tile&apos;s garrison and stages it for war. Invade spends one staged
-                unit from a tile touching the target: a 1d6 roll must meet or beat its garrison (farm 1, manor 2,
-                castle 3, +1 while the bandit sits there). Win and the building is yours, its stationed units wiped
+                unit from a tile touching the target: a 1d6 roll must <b>strictly beat</b> its garrison — farm 1,
+                manor 2, castle 3, +1 while the bandit sits there — and tying it repels the attacker. Win and the building is yours, its stationed units wiped
                 out; lose and the unit falls. An Onslaught spends three staged units to raze an adjacent enemy building
                 outright — no roll, no mercy.
               </p>
@@ -165,7 +207,8 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: () => void
                 is what it does not need.
               </p>
               <p>
-                First to {VICTORY_POINTS}★ (manor +1, castle +2) wins the realm.
+                First to {VICTORY_POINTS}★ (manor +1, castle +2) wins the realm — or take it the other way: hold no
+                buildings and you are wiped out, and the match ends where your last settlement fell. Defend, or lose.
               </p>
             </div>
           )}

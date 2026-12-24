@@ -28,15 +28,22 @@ interface HexBoardProps {
   onTileClick?: (key: string) => void;
 }
 
-// Board extent: farthest tile center (2s√3 horizontally, 3s vertically)
-// plus half a hex (√3/2·s wide, s tall), plus padding for the highlight glow.
+/** Padding around the board extent, for the highlight glow. */
 const PAD = 8;
-const W = 2 * (2.5 * Math.sqrt(3) * HEX_SIZE + PAD);
-const H = 2 * (4 * HEX_SIZE + PAD);
 
 export function HexBoard({ tiles, selectable = false, highlight, targets, onTileClick }: HexBoardProps) {
+  // Size the viewport to the board actually on offer. The old fixed extent was tuned for
+  // the 19-tile flower, so it cropped the large board and letterboxed the corridor.
+  const pts = tiles.map((t) => hexToPixel(t.coord));
+  const hw = (Math.sqrt(3) / 2) * HEX_SIZE;
+  const minX = Math.min(...pts.map((p) => p.x)) - hw - PAD;
+  const maxX = Math.max(...pts.map((p) => p.x)) + hw + PAD;
+  const minY = Math.min(...pts.map((p) => p.y)) - HEX_SIZE - PAD;
+  const maxY = Math.max(...pts.map((p) => p.y)) + HEX_SIZE + PAD;
+  const W = maxX - minX;
+  const H = maxY - minY;
   return (
-    <svg className="hexboard" viewBox={`${-W / 2} ${-H / 2} ${W} ${H}`} role="img" aria-label="Game board">
+    <svg className="hexboard" viewBox={`${minX} ${minY} ${W} ${H}`} role="img" aria-label="Game board">
       {tiles.map((tile) => {
         const key = coordKey(tile.coord);
         const { x, y } = hexToPixel(tile.coord);

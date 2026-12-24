@@ -81,7 +81,27 @@ export function victoryPoints(board: Tile[], player: PlayerId): number {
   return sum;
 }
 
+/** Does `player` still hold at least one building on the board? */
+export const ownsAny = (board: Tile[], player: PlayerId): boolean =>
+  board.some((t) => t.building?.owner === player);
+
+/**
+ * The player who has been stripped of every building, if any. Losing your last settlement
+ * loses the realm outright — it is what makes defending a building matter, and it guarantees
+ * the match terminates: without it a wiped player could neither build nor score, and the
+ * game would run forever.
+ */
+export function wipedOut(state: GameState): PlayerId | null {
+  if (state.phase !== 'playing') return null;
+  for (const id of ['human', 'ai'] as const) {
+    if (!ownsAny(state.board, id)) return id;
+  }
+  return null;
+}
+
 export function checkWinner(state: GameState): PlayerId | null {
+  const wiped = wipedOut(state);
+  if (wiped) return wiped === 'human' ? 'ai' : 'human';
   for (const id of ['human', 'ai'] as const) {
     if (victoryPoints(state.board, id) >= VICTORY_POINTS) return id;
   }

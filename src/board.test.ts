@@ -1,7 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { allCoords, generateBoard, neighbors } from './board';
-import { coordKey } from './types';
+import { allCoords, generateBoard, neighbors, variantCoords, variantDeserts } from './board';
+import { coordKey, keyToCoord } from './types';
+import type { BoardVariant } from './types';
 import { mulberry32 } from './rng';
+
+/** Count connected components over on-board adjacency. */
+const componentsOf = (variant: BoardVariant): number => {
+  const set = new Set(variantCoords(variant).map(coordKey));
+  const seen = new Set<string>();
+  let n = 0;
+  for (const start of set) {
+    if (seen.has(start)) continue;
+    n++;
+    const stack = [start];
+    while (stack.length) {
+      const k = stack.pop()!;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      for (const nb of neighbors(keyToCoord(k))) {
+        const nk = coordKey(nb);
+        if (set.has(nk) && !seen.has(nk)) stack.push(nk);
+      }
+    }
+  }
+  return n;
+};
 
 describe('allCoords', () => {
   it('returns the 19-tile hex flower, all within radius 2', () => {
@@ -31,7 +54,7 @@ describe('neighbors', () => {
 
 describe('generateBoard', () => {
   it('places desert in the center and uses the full province pool', () => {
-    const board = generateBoard(mulberry32(42));
+    const board = generateBoard('classic', mulberry32(42));
     expect(board).toHaveLength(19);
     expect(board.find((t) => t.coord.q === 0 && t.coord.r === 0)?.province).toBe('desert');
     const counts = new Map<string, number>();
@@ -45,7 +68,7 @@ describe('generateBoard', () => {
   });
 
   it('gives every non-desert tile a number token, with no adjacent 6/8', () => {
-    const board = generateBoard(mulberry32(7));
+    const board = generateBoard('classic', mulberry32(7));
     const nonDesert = board.filter((t) => t.province !== 'desert');
     expect(nonDesert).toHaveLength(18);
     for (const t of nonDesert) expect(t.numberToken).not.toBeNull();
@@ -62,6 +85,76 @@ describe('generateBoard', () => {
   });
 
   it('is deterministic for a given seed', () => {
-    expect(generateBoard(mulberry32(123))).toEqual(generateBoard(mulberry32(123)));
+    expect(generateBoard('classic', mulberry32(123))).toEqual(generateBoard('classic', mulberry32(123)));
+  });
+});
+
+describe('board variants', () => {
+  it('offers three shapes of differing size', () => {
+    expect(variantCoords('classic')).toHaveLength(19);
+    expect(variantCoords('large')).toHaveLength(37);
+    expect(variantCoords('corridor')).toHaveLength(15);
+  });
+
+  it('keeps every shape connected', () => {
+    for (const v of ['classic', 'large', 'corridor'] as BoardVariant[]) {
+      expect(componentsOf(v), v).toBe(1);
+    }
+  });
+
+  it('gives the corridor a genuine narrow passage', () => {
+    // The isthmus is the only route between the two rooms: pull it and the board splits.
+    const coords = variantCoords('corridor');
+    const isthmus = coords.find((c) => c.q === 0 && c.r === 0)!;
+    const onBoard = neighbors(isthmus).filter((n) => coords.some((c) => c.q === n.q && c.r === n.r));
+    expect(onBoard).toHaveLength(2);
+    // It is a cut vertex, which is what makes holding it worth fighting over: pulling it
+    // leaves the two rooms as separate components.
+    const without = coords.filter((c) => coordKey(c) !== coordKey(isthmus));
+    const set = new Set(without.map(coordKey));
+    const seen = new Set<string>();
+    const stack = [coordKey(without[0]!)];
+    while (stack.length) {
+      const k = stack.pop()!;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      for (const nb of neighbors(keyToCoord(k))) {
+        const nk = coordKey(nb);
+        if (set.has(nk) && !seen.has(nk)) stack.push(nk);
+      }
+    }
+    expect(seen.size).toBe(7); // one room, and only one
+    expect(without.length).toBe(14);
+  });
+
+  it('scales provinces and tokens to the board, keeping every province in play', () => {
+    for (const v of ['classic', 'large', 'corridor'] as BoardVariant[]) {
+      const board = generateBoard(v, mulberry32(5));
+      expect(board).toHaveLength(variantCoords(v).length);
+      const counts = new Map<string, number>();
+      for (const t of board) counts.set(t.province, (counts.get(t.province) ?? 0) + 1);
+      // Ore matters even on the smallest board: castles and recruits both need it.
+      expect(counts.get('mine')!, `${v} mines`).toBeGreaterThan(0);
+      expect(counts.get('quarry')!, `${v} quarry`).toBeGreaterThan(0);
+      expect(counts.get('desert') ?? 0, `${v} deserts`).toBe(variantDeserts(v));
+      for (const t of board) {
+        if (t.province === 'desert') expect(t.numberToken).toBeNull();
+        else expect(t.numberToken).not.toBeNull();
+      }
+    }
+  });
+
+  it('never places two 6/8 tokens side by side, on any shape', () => {
+    for (const v of ['classic', 'large', 'corridor'] as BoardVariant[]) {
+      const board = generateBoard(v, mulberry32(9));
+      const byKey = new Map(board.map((t) => [coordKey(t.coord), t]));
+      for (const t of board) {
+        if (t.numberToken !== 6 && t.numberToken !== 8) continue;
+        for (const n of neighbors(t.coord)) {
+          const nb = byKey.get(coordKey(n));
+          expect(nb?.numberToken === 6 || nb?.numberToken === 8, `${v} at ${coordKey(t.coord)}`).toBe(false);
+        }
+      }
+    }
   });
 });

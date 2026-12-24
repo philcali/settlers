@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { moveBandit, robberSteal, robberTargets, buildTargets, canAfford, canBuild, canUpgrade, checkWinner, rollYields, victoryPoints } from './rules';
+import { moveBandit, robberSteal, robberTargets, buildTargets, canAfford, canBuild, canUpgrade, checkWinner, rollYields, victoryPoints, wipedOut } from './rules';
+import { createGame } from './game';
 import { fullSetup } from './testutil';
 import { neighbors } from './board';
 import { mulberry32 } from './rng';
-import type { BuildingType, PlayerId, Province, Tile } from './types';
+import type { BuildingType, GameState, PlayerId, Province, Tile } from './types';
 import { coordKey } from './types';
 
 const mkTile = (
@@ -53,6 +54,37 @@ describe('canBuild', () => {
       },
     };
     expect(canBuild(broke, 'human', coordKey(adjacentEmpty.coord), 'farm')).toBe(false);
+  });
+});
+
+describe('the wipe-out loss condition', () => {
+  /** Remove every building owned by `pid` — the state that now ends the match. */
+  const strip = (s: GameState, pid: PlayerId): GameState => ({
+    ...s,
+    board: s.board.map((t) => (t.building?.owner === pid ? { ...t, building: null, deployed: 0 } : t)),
+  });
+
+  it('hands the realm to the opponent when a side owns nothing', () => {
+    expect(checkWinner(strip(fullSetup(), 'human'))).toBe('ai');
+    expect(checkWinner(strip(fullSetup(), 'ai'))).toBe('human');
+  });
+
+  it('does not fire while both sides still hold buildings', () => {
+    expect(checkWinner(fullSetup())).toBeNull();
+  });
+
+  it('does not fire during setup, when nobody has built yet', () => {
+    const setup = createGame(7);
+    expect(setup.phase).toBe('setup');
+    expect(wipedOut(setup)).toBeNull();
+    expect(checkWinner(setup)).toBeNull();
+  });
+
+  it('leaves a wiped player nothing to do — the match is already over', () => {
+    const s = strip(fullSetup(), 'human');
+    expect(wipedOut(s)).toBe('human');
+    expect(buildTargets(s, 'human', 'farm')).toEqual([]);
+    expect(buildTargets(s, 'human', 'manor')).toEqual([]);
   });
 });
 

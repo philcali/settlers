@@ -28,17 +28,20 @@ interface BuildBarProps {
  */
 export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }: BuildBarProps) {
   const myTurn = state.phase === 'playing' && state.currentPlayer === 'human';
+  // Every button below spends an order; with none left they are all dark.
+  const hasOrders = myTurn && state.ordersLeft.human > 0;
+  const broke = myTurn && state.ordersLeft.human === 0;
   const p = state.players.human;
   const owned = state.board.filter((t) => t.building?.owner === 'human').length;
-  const canRecruit = myTurn && canPay(p, RECRUIT_COST) && p.recruitedThisTurn < owned;
-  const canInvade = myTurn && attackableTargets(state, 'human', 1).length > 0;
-  const canDeploy = myTurn && p.units > 0 && deployTargets(state, 'human').length > 0;
-  const canRaze = myTurn && attackableTargets(state, 'human', 3).length > 0;
+  const canRecruit = hasOrders && canPay(p, RECRUIT_COST) && p.recruitedThisTurn < owned;
+  const canInvade = hasOrders && attackableTargets(state, 'human', 1).length > 0;
+  const canDeploy = hasOrders && p.units > 0 && deployTargets(state, 'human').length > 0;
+  const canRaze = hasOrders && attackableTargets(state, 'human', 3).length > 0;
   return (
     <div className="buildbar">
       {ORDER.map((b) => {
         const targets = buildTargets(state, 'human', b);
-        const enabled = myTurn && targets.length > 0;
+        const enabled = hasOrders && targets.length > 0;
         const active = mode === b;
         return (
           <button
@@ -46,7 +49,7 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
             type="button"
             className={`buildbar__btn${active ? ' buildbar__btn--active' : ''}`}
             disabled={!enabled}
-            title={enabled ? `${BUILD_INFO[b].hint} — tap a glowing tile` : 'no legal targets right now'}
+            title={enabled ? `${BUILD_INFO[b].hint} — tap a glowing tile (1 order)` : broke ? 'no orders left this turn' : 'no legal targets right now'}
             onClick={() => onMode(active ? null : b)}
           >
             <span className="buildbar__name">
@@ -69,7 +72,7 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
         type="button"
         className="buildbar__btn"
         disabled={!canRecruit}
-        title={canRecruit ? 'Raise a reserve unit' : 'no recruitment right now'}
+        title={canRecruit ? 'Raise a reserve unit (1 order)' : broke ? 'no orders left this turn' : 'no recruitment right now'}
         onClick={onRecruit}
       >
         <span className="buildbar__name">
@@ -88,7 +91,7 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
         type="button"
         className={`buildbar__btn${warMode === 'invade' ? ' buildbar__btn--active' : ''}`}
         disabled={!canInvade}
-        title={canInvade ? 'Tap a glowing enemy tile to commit a staged unit' : 'no staged units beside an enemy building'}
+        title={canInvade ? 'Tap a glowing enemy tile to commit a staged unit (1 order)' : broke ? 'no orders left this turn' : 'no staged units beside an enemy building'}
         onClick={() => onWarMode(warMode === 'invade' ? null : 'invade')}
       >
         <span className="buildbar__name">
@@ -100,7 +103,7 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
         type="button"
         className={`buildbar__btn${warMode === 'deploy' ? ' buildbar__btn--active' : ''}`}
         disabled={!canDeploy}
-        title={canDeploy ? 'Tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2 per tile)' : 'no reserve units to deploy'}
+        title={canDeploy ? 'Tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2 per tile, 1 order)' : broke ? 'no orders left this turn' : 'no reserve units to deploy'}
         onClick={() => onWarMode(warMode === 'deploy' ? null : 'deploy')}
       >
         <span className="buildbar__name">
@@ -112,7 +115,7 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
         type="button"
         className={`buildbar__btn${warMode === 'onslaught' ? ' buildbar__btn--active' : ''}`}
         disabled={!canRaze}
-        title={canRaze ? 'Tap a glowing enemy building to raze it' : 'need 3 staged units beside an enemy building'}
+        title={canRaze ? 'Tap a glowing enemy building to raze it (1 order)' : broke ? 'no orders left this turn' : 'need 3 staged units beside an enemy building'}
         onClick={() => onWarMode(warMode === 'onslaught' ? null : 'onslaught')}
       >
         <span className="buildbar__name">
