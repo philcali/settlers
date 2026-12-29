@@ -49,10 +49,9 @@ interface HUDProps {
   onNewGame: (variant: BoardVariant) => void;
   onRoll: () => void;
   onEndTurn: () => void;
-  onTrade: () => void;
 }
 
-export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn, onTrade }: HUDProps) {
+export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn }: HUDProps) {
   const phaseLabel =
     state.phase === 'setup'
       ? 'Setup'
@@ -94,15 +93,6 @@ export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn, onTrade }: H
             </button>
             <button type="button" className="hud__btn" disabled={!canEnd} onClick={onEndTurn}>
               End turn
-            </button>
-            <button
-              type="button"
-              className={`hud__btn${state.pendingOffer ? ' hud__btn--notif' : ''}`}
-              onClick={onTrade}
-              title={state.pendingOffer ? 'The AI has an offer for you' : 'Trade at the market and with the AI'}
-            >
-              Trade
-              {state.pendingOffer && <span className="hud__dot" aria-label="the AI has an offer waiting" />}
             </button>
           </div>
         )}

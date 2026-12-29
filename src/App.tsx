@@ -192,7 +192,6 @@ export default function App() {
         onNewGame={(variant) => dispatch({ type: 'NEW_GAME', seed: randomSeed(), variant })}
         onRoll={handleRoll}
         onEndTurn={() => dispatch({ type: 'ADVANCE_TURN', seed: randomSeed() })}
-        onTrade={() => setTradeOpen(true)}
       />
       <main className="app__board">
         <HexBoard
@@ -211,6 +210,7 @@ export default function App() {
           onRecruit={handleRecruit}
           warMode={warMode}
           onWarMode={handleWarMode}
+          onTrade={() => setTradeOpen(true)}
         />
       )}
       <Hand state={state} onPlayCard={handlePlayCard} />

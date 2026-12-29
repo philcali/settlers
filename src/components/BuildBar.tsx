@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { BuildingType, GameState, Resource, WarMode } from '../types';
 import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCE_ART } from '../types';
 import { attackableTargets, buildTargets, deployTargets, PRODUCTION } from '../rules';
@@ -11,6 +12,14 @@ const BUILD_INFO: Record<BuildingType, { hint: string }> = {
 
 const ORDER: BuildingType[] = ['farm', 'manor', 'castle'];
 
+type Tab = 'build' | 'army' | 'trade';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'build', label: 'Build' },
+  { id: 'army', label: 'Army' },
+  { id: 'trade', label: 'Trade' },
+];
+
 interface BuildBarProps {
   state: GameState;
   mode: BuildingType | null;
@@ -18,15 +27,18 @@ interface BuildBarProps {
   onRecruit: () => void;
   warMode: WarMode | null;
   onWarMode: (mode: WarMode | null) => void;
+  onTrade: () => void;
 }
 
 /**
- * Build/upgrade controls shown while the game is in play.
- * Selecting a building highlights the legal tiles on the board; tapping one commits the action.
- * Buttons are disabled unless it's your turn and at least one legal target exists (which also
+ * Tabbed command bar shown while the game is in play: Build | Army | Trade.
+ * Build: selecting a building highlights the legal tiles on the board; tapping one commits the action.
+ * Army: recruit, deploy, invade, and raze orders. Trade: opens the market / AI trade panel.
+ * Action buttons are disabled unless it's your turn and at least one legal target exists (which also
  * implies you can afford the cost, since buildTargets checks canAfford).
  */
-export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }: BuildBarProps) {
+export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode, onTrade }: BuildBarProps) {
+  const [tab, setTab] = useState<Tab>('build');
   const myTurn = state.phase === 'playing' && state.currentPlayer === 'human';
   // Every button below spends an order; with none left they are all dark.
   const hasOrders = myTurn && state.ordersLeft.human > 0;
@@ -39,90 +51,127 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode }:
   const canRaze = hasOrders && attackableTargets(state, 'human', 3).length > 0;
   return (
     <div className="buildbar">
-      {ORDER.map((b) => {
-        const targets = buildTargets(state, 'human', b);
-        const enabled = hasOrders && targets.length > 0;
-        const active = mode === b;
-        return (
+      <div className="buildbar__tabs" role="tablist" aria-label="Commands">
+        {TABS.map((t) => (
           <button
-            key={b}
+            key={t.id}
             type="button"
-            className={`buildbar__btn${active ? ' buildbar__btn--active' : ''}`}
-            disabled={!enabled}
-            title={enabled ? `${BUILD_INFO[b].hint} — tap a glowing tile (1 order)` : broke ? 'no orders left this turn' : 'no legal targets right now'}
-            onClick={() => onMode(active ? null : b)}
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`buildbar__tab${tab === t.id ? ' buildbar__tab--active' : ''}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+            {t.id === 'trade' && state.pendingOffer && (
+              <span className="hud__dot" aria-label="the AI has an offer waiting" />
+            )}
+          </button>
+        ))}
+      </div>
+      <div className="buildbar__panel" role="tabpanel">
+        {tab === 'build' &&
+          ORDER.map((b) => {
+            const targets = buildTargets(state, 'human', b);
+            const enabled = hasOrders && targets.length > 0;
+            const active = mode === b;
+            return (
+              <button
+                key={b}
+                type="button"
+                className={`buildbar__btn${active ? ' buildbar__btn--active' : ''}`}
+                disabled={!enabled}
+                title={enabled ? `${BUILD_INFO[b].hint} — tap a glowing tile (1 order)` : broke ? 'no orders left this turn' : 'no legal targets right now'}
+                onClick={() => onMode(active ? null : b)}
+              >
+                <span className="buildbar__name">
+                  {b.charAt(0).toUpperCase() + b.slice(1)}
+                  <span className="buildbar__prod">×{PRODUCTION[b]}</span>
+                  {b !== 'farm' && <span className="buildbar__vp">+{BUILDING_POINTS[b]}★</span>}
+                </span>
+                <span className="buildbar__cost">
+                  {(Object.entries(BUILDING_COSTS[b]) as [Resource, number][]).map(([r, n]) => (
+                    <span key={r} className="buildbar__res" title={r}>
+                      <img src={RESOURCE_ART[r]} alt={r} />
+                      {n}
+                    </span>
+                  ))}
+                </span>
+              </button>
+            );
+          })}
+        {tab === 'army' && (
+          <>
+            <button
+              type="button"
+              className="buildbar__btn"
+              disabled={!canRecruit}
+              title={canRecruit ? 'Raise a reserve unit (1 order)' : broke ? 'no orders left this turn' : 'no recruitment right now'}
+              onClick={onRecruit}
+            >
+              <span className="buildbar__name">
+                Recruit <span className="buildbar__prod">⚔{p.units}</span>
+              </span>
+              <span className="buildbar__cost">
+                {(Object.entries(RECRUIT_COST) as [Resource, number][]).map(([r, n]) => (
+                  <span key={r} className="buildbar__res" title={r}>
+                    <img src={RESOURCE_ART[r]} alt={r} />
+                    {n}
+                  </span>
+                ))}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`buildbar__btn${warMode === 'deploy' ? ' buildbar__btn--active' : ''}`}
+              disabled={!canDeploy}
+              title={canDeploy ? 'Tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2 per tile, 1 order)' : broke ? 'no orders left this turn' : 'no reserve units to deploy'}
+              onClick={() => onWarMode(warMode === 'deploy' ? null : 'deploy')}
+            >
+              <span className="buildbar__name">
+                Deploy <span className="buildbar__prod">⚔{p.units}</span>
+              </span>
+              <span className="buildbar__cost">1 reserve unit → +1 garrison</span>
+            </button>
+            <button
+              type="button"
+              className={`buildbar__btn${warMode === 'invade' ? ' buildbar__btn--active' : ''}`}
+              disabled={!canInvade}
+              title={canInvade ? 'Tap a glowing enemy tile to commit a staged unit (1 order)' : broke ? 'no orders left this turn' : 'no staged units beside an enemy building'}
+              onClick={() => onWarMode(warMode === 'invade' ? null : 'invade')}
+            >
+              <span className="buildbar__name">
+                Invade <span className="buildbar__prod">⚔{p.units}</span>
+              </span>
+              <span className="buildbar__cost">1 staged unit → capture</span>
+            </button>
+            <button
+              type="button"
+              className={`buildbar__btn${warMode === 'onslaught' ? ' buildbar__btn--active' : ''}`}
+              disabled={!canRaze}
+              title={canRaze ? 'Tap a glowing enemy building to raze it (1 order)' : broke ? 'no orders left this turn' : 'need 3 staged units beside an enemy building'}
+              onClick={() => onWarMode(warMode === 'onslaught' ? null : 'onslaught')}
+            >
+              <span className="buildbar__name">
+                Raze <span className="buildbar__prod">⚔{p.units}</span>
+              </span>
+              <span className="buildbar__cost">3 staged units → destroy a building</span>
+            </button>
+          </>
+        )}
+        {tab === 'trade' && (
+          <button
+            type="button"
+            className={`buildbar__btn${state.pendingOffer ? ' buildbar__btn--notif' : ''}`}
+            onClick={onTrade}
+            title={state.pendingOffer ? 'The AI has an offer for you' : 'Trade at the market and with the AI'}
           >
             <span className="buildbar__name">
-              {b.charAt(0).toUpperCase() + b.slice(1)}
-              <span className="buildbar__prod">×{PRODUCTION[b]}</span>
-              {b !== 'farm' && <span className="buildbar__vp">+{BUILDING_POINTS[b]}★</span>}
-            </span>
-            <span className="buildbar__cost">
-              {(Object.entries(BUILDING_COSTS[b]) as [Resource, number][]).map(([r, n]) => (
-                <span key={r} className="buildbar__res" title={r}>
-                  <img src={RESOURCE_ART[r]} alt={r} />
-                  {n}
-                </span>
-              ))}
+              Trade
+              {state.pendingOffer && <span className="hud__dot" aria-label="the AI has an offer waiting" />}
             </span>
           </button>
-        );
-      })}
-      <button
-        type="button"
-        className="buildbar__btn"
-        disabled={!canRecruit}
-        title={canRecruit ? 'Raise a reserve unit (1 order)' : broke ? 'no orders left this turn' : 'no recruitment right now'}
-        onClick={onRecruit}
-      >
-        <span className="buildbar__name">
-          Recruit <span className="buildbar__prod">⚔{p.units}</span>
-        </span>
-        <span className="buildbar__cost">
-          {(Object.entries(RECRUIT_COST) as [Resource, number][]).map(([r, n]) => (
-            <span key={r} className="buildbar__res" title={r}>
-              <img src={RESOURCE_ART[r]} alt={r} />
-              {n}
-            </span>
-          ))}
-        </span>
-      </button>
-      <button
-        type="button"
-        className={`buildbar__btn${warMode === 'invade' ? ' buildbar__btn--active' : ''}`}
-        disabled={!canInvade}
-        title={canInvade ? 'Tap a glowing enemy tile to commit a staged unit (1 order)' : broke ? 'no orders left this turn' : 'no staged units beside an enemy building'}
-        onClick={() => onWarMode(warMode === 'invade' ? null : 'invade')}
-      >
-        <span className="buildbar__name">
-          Invade <span className="buildbar__prod">⚔{p.units}</span>
-        </span>
-        <span className="buildbar__cost">1 staged unit → capture</span>
-      </button>
-      <button
-        type="button"
-        className={`buildbar__btn${warMode === 'deploy' ? ' buildbar__btn--active' : ''}`}
-        disabled={!canDeploy}
-        title={canDeploy ? 'Tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2 per tile, 1 order)' : broke ? 'no orders left this turn' : 'no reserve units to deploy'}
-        onClick={() => onWarMode(warMode === 'deploy' ? null : 'deploy')}
-      >
-        <span className="buildbar__name">
-          Deploy <span className="buildbar__prod">⚔{p.units}</span>
-        </span>
-        <span className="buildbar__cost">1 reserve unit → +1 garrison</span>
-      </button>
-      <button
-        type="button"
-        className={`buildbar__btn${warMode === 'onslaught' ? ' buildbar__btn--active' : ''}`}
-        disabled={!canRaze}
-        title={canRaze ? 'Tap a glowing enemy building to raze it (1 order)' : broke ? 'no orders left this turn' : 'need 3 staged units beside an enemy building'}
-        onClick={() => onWarMode(warMode === 'onslaught' ? null : 'onslaught')}
-      >
-        <span className="buildbar__name">
-          Raze <span className="buildbar__prod">⚔{p.units}</span>
-        </span>
-        <span className="buildbar__cost">3 staged units → destroy a building</span>
-      </button>
+        )}
+      </div>
     </div>
   );
 }
