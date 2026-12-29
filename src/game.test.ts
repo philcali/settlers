@@ -3,7 +3,7 @@ import { createGame, reduce } from './game';
 import { fullSetup } from './testutil';
 import { checkWinner, robberTargets, victoryPoints } from './rules';
 import { neighbors } from './board';
-import type { Province } from './types';
+import type { LandProvince } from './types';
 import { coordKey, PROVINCE_RESOURCE } from './types';
 
 describe('createGame', () => {
@@ -50,7 +50,10 @@ describe('resources & building', () => {
     const s = fullSetup();
     const humanFarms = s.board.filter((t) => t.building?.owner === 'human');
     const near = s.board.find(
-      (t) => !t.building && humanFarms.some((f) => neighbors(f.coord).some((n) => coordKey(n) === coordKey(t.coord))),
+      (t) =>
+        !t.building &&
+        t.province !== 'sea' &&
+        humanFarms.some((f) => neighbors(f.coord).some((n) => coordKey(n) === coordKey(t.coord))),
     )!;
     const s2 = reduce(s, { type: 'BUILD', player: 'human', tileKey: coordKey(near.coord), building: 'farm' });
     expect(s2.players.human.resources).toMatchObject({ wood: 0, grain: 0 });
@@ -97,7 +100,7 @@ describe('ROLL_DICE', () => {
     expect(producing.length).toBeGreaterThan(0);
     const target = producing[0]!;
     const v = target.numberToken!;
-    const res = PROVINCE_RESOURCE[target.province as Exclude<Province, 'desert'>];
+    const res = PROVINCE_RESOURCE[target.province as LandProvince];
 
     const s2 = reduce(s, { type: 'ROLL_DICE', value: v, individual: [1, v - 1], seed: 42 });
     expect(s2.dice).toEqual({ value: v, individual: [1, v - 1] });
@@ -107,7 +110,7 @@ describe('ROLL_DICE', () => {
     // every other producing tile at the same value paid its owner too
     for (const t of s.board) {
       if (t === target || !t.building || t.numberToken !== v) continue;
-      const r = PROVINCE_RESOURCE[t.province as Exclude<Province, 'desert'>];
+      const r = PROVINCE_RESOURCE[t.province as LandProvince];
       expect(s2.players[t.building.owner].resources[r]).toBe(s.players[t.building.owner].resources[r] + 1);
     }
   });

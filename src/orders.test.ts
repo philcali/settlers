@@ -24,13 +24,14 @@ const orders = (s: GameState, pid: PlayerId): number => s.ordersLeft[pid];
 
 const keyOf = (s: GameState, pid: PlayerId): string => coordKey(s.board.find((t) => t.building?.owner === pid)!.coord);
 
-/** Empty non-desert tiles touching one of `pid`'s buildings — legal ground for a new farm. */
+/** Empty land tiles (not desert, not sea) touching one of `pid`'s buildings — legal ground for a new farm. */
 const farmSpots = (s: GameState, pid: PlayerId): string[] =>
   s.board
     .filter(
       (t) =>
         !t.building &&
         t.province !== 'desert' &&
+        t.province !== 'sea' &&
         s.board.some(
           (o) => o.building?.owner === pid && neighbors(o.coord).some((n) => n.q === t.coord.q && n.r === t.coord.r),
         ),
@@ -189,7 +190,7 @@ describe('game progress under the budget', () => {
     const rng = mulberry32(seed);
     let s = createGame(seed);
     while (s.phase === 'setup') {
-      const spot = s.board.find((t) => !t.building && t.province !== 'desert')!;
+      const spot = s.board.find((t) => !t.building && t.province !== 'desert' && t.province !== 'sea')!;
       s = reduce(s, { type: 'PLACE_BUILDING', player: s.currentPlayer, tileKey: coordKey(spot.coord) });
     }
     for (let i = 0; i < cap && s.phase !== 'ended'; i++) {
@@ -210,7 +211,7 @@ describe('game progress under the budget', () => {
   it('lets both sides act every turn — the budget refills rather than draining away', () => {
     let s = createGame(11);
     while (s.phase === 'setup') {
-      const spot = s.board.find((t) => !t.building && t.province !== 'desert')!;
+      const spot = s.board.find((t) => !t.building && t.province !== 'desert' && t.province !== 'sea')!;
       s = reduce(s, { type: 'PLACE_BUILDING', player: s.currentPlayer, tileKey: coordKey(spot.coord) });
     }
     const seen = new Set<number>();

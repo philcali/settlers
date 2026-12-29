@@ -33,7 +33,7 @@ export default function App() {
   useEffect(() => {
     if (state.phase !== 'setup' || state.currentPlayer !== 'ai') return;
     const timer = setTimeout(() => {
-      const empties = state.board.filter((t) => !t.building && t.province !== 'desert');
+      const empties = state.board.filter((t) => !t.building && t.province !== 'desert' && t.province !== 'sea');
       const tile = empties[Math.floor(Math.random() * empties.length)];
       if (tile) dispatch({ type: 'PLACE_BUILDING', player: 'ai', tileKey: coordKey(tile.coord) });
     }, 900);

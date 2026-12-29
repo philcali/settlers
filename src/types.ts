@@ -1,6 +1,8 @@
 // --- Core types ---
 
-export type Province = 'forest' | 'quarry' | 'farmland' | 'mine' | 'pasture' | 'desert';
+export type Province = 'forest' | 'quarry' | 'farmland' | 'mine' | 'pasture' | 'desert' | 'sea';
+/** The provinces that yield a resource on a matching roll — everything but desert and sea. */
+export type LandProvince = Exclude<Province, 'desert' | 'sea'>;
 export type Resource = 'wood' | 'stone' | 'grain' | 'ore' | 'livestock';
 export type BuildingType = 'farm' | 'manor' | 'castle';
 export type CardType = 'resource' | 'title' | 'event';
@@ -41,6 +43,12 @@ export interface Tile {
   hasBandit: boolean;
   /** Units of the owner's army stationed here (max 2). Each adds +1 to the garrison. */
   deployed: number;
+  /**
+   * Who owns the port on this tile, if anyone. Ports are infrastructure, not part of the
+   * BuildingType chain: they sit on coastal land tiles only, one per tile, and pay no
+   * victory points. Sea tiles never hold one.
+   */
+  port: PlayerId | null;
 }
 
 // --- Cards & deck ---
@@ -146,6 +154,8 @@ export type GameAction =
   | { type: 'DRAW_CARDS'; player: PlayerId; count: number; seed: number }
   | { type: 'BUILD'; player: PlayerId; tileKey: string; building: BuildingType }
   | { type: 'UPGRADE'; player: PlayerId; tileKey: string; to: BuildingType }
+  /** Build a port on a coastal tile: PORT_COST in resources, one order, one port per tile. */
+  | { type: 'BUILD_PORT'; player: PlayerId; tileKey: string }
   | { type: 'SET_TURN_PHASE'; phase: TurnPhase }
   /** Swaps players, resets the dice, and the new player draws one card. */
   | { type: 'ADVANCE_TURN'; seed: number }
@@ -173,7 +183,7 @@ export type GameAction =
 
 export const RESOURCES: Resource[] = ['wood', 'stone', 'grain', 'ore', 'livestock'];
 
-export const PROVINCE_RESOURCE: Record<Exclude<Province, 'desert'>, Resource> = {
+export const PROVINCE_RESOURCE: Record<LandProvince, Resource> = {
   forest: 'wood',
   quarry: 'stone',
   farmland: 'grain',
@@ -195,6 +205,14 @@ export const BUILDING_POINTS: Record<BuildingType, number> = {
 
 /** Cost of raising a single unit (arms + armor). */
 export const RECRUIT_COST: Partial<Record<Resource, number>> = { ore: 1, wood: 1 };
+
+/**
+ * Cost of a port. Deliberately independent of the BUILDING_COSTS chain: ports are
+ * infrastructure on coastal tiles, not settlements on the farm → manor → castle path.
+ * 1 wood + 1 stone — cheap enough to reward settling the coast, dear enough that it
+ * competes with a farm for the same two resources.
+ */
+export const PORT_COST: Partial<Record<Resource, number>> = { wood: 1, stone: 1 };
 
 /** Passive defense a building lends its tile against invaders; the bandit adds +1 on top. */
 export const GARRISON: Record<BuildingType, number> = { farm: 1, manor: 2, castle: 3 };

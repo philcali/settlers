@@ -10,7 +10,7 @@ import type {
   Tile,
   TradeOffer,
 } from './types';
-import { BUILDING_COSTS, ORDERS_PER_TURN, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey, keyToCoord } from './types';
+import { BUILDING_COSTS, ORDERS_PER_TURN, PORT_COST, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey, keyToCoord } from './types';
 import { generateBoard } from './board';
 import { draw, newDeck } from './deck';
 import { mulberry32 } from './rng';
@@ -18,6 +18,7 @@ import { applyCard, cardName, describeCard } from './cards';
 import {
   attackableTargets,
   canBuild,
+  canBuildPort,
   canUpgrade,
   checkWinner,
   garrisonOf,
@@ -150,7 +151,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
       if (state.phase !== 'setup' || state.currentPlayer !== player) return state;
       if (state.placementsLeft[player] <= 0) return state;
       const tile = state.board.find((t) => coordKey(t.coord) === tileKey);
-      if (!tile || tile.building || tile.province === 'desert') return state;
+      if (!tile || tile.building || tile.province === 'desert' || tile.province === 'sea') return state;
 
       const placementsLeft = { ...state.placementsLeft, [player]: state.placementsLeft[player] - 1 };
       const board = state.board.map((t) =>
@@ -235,6 +236,28 @@ export function reduce(state: GameState, action: GameAction): GameState {
       const next = placeBuilding(state, action.player, action.tileKey, action.to);
       if (next === state || next.winner) return spendOrder(next, action.player);
       return spendOrder({ ...next, message: `${action.player === 'human' ? 'You' : 'AI'} upgraded to a ${action.to}.` }, action.player);
+    }
+
+    case 'BUILD_PORT': {
+      if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
+      if (!canBuildPort(state, action.player, action.tileKey)) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
+      const resources = { ...state.players[action.player].resources };
+      for (const [res, n] of Object.entries(PORT_COST) as [Resource, number][]) resources[res] -= n;
+      const board = state.board.map((t) =>
+        coordKey(t.coord) === action.tileKey ? { ...t, port: action.player } : t,
+      );
+      const who = action.player === 'human' ? 'You' : 'The AI';
+      return spendOrder(
+        {
+          ...state,
+          board,
+          players: { ...state.players, [action.player]: { ...state.players[action.player], resources } },
+          message: `${who} built a port — ${fmtSide(PORT_COST)} paid.`,
+          log: pushLog(state, action.player, `built a port at ${action.tileKey}`),
+        },
+        action.player,
+      );
     }
 
     case 'MOVE_BANDIT': {

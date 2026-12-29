@@ -21,6 +21,7 @@ const mkTile = (
   building: owner ? { type: buildingType, owner } : null,
   hasBandit: bandit,
   deployed,
+  port: null,
 });
 
 describe('canAfford', () => {
@@ -35,7 +36,7 @@ describe('canBuild', () => {
   const state = fullSetup();
   const humanFarms = state.board.filter((t) => t.building?.owner === 'human');
   const nearKeys = new Set(humanFarms.flatMap((t) => neighbors(t.coord).map(coordKey)));
-  const adjacentEmpty = state.board.find((t) => !t.building && nearKeys.has(coordKey(t.coord)))!;
+  const adjacentEmpty = state.board.find((t) => !t.building && t.province !== 'sea' && nearKeys.has(coordKey(t.coord)))!;
   const farEmpty = state.board.find((t) => !t.building && !nearKeys.has(coordKey(t.coord)))!;
   const occupied = humanFarms[0]!;
 
@@ -118,7 +119,7 @@ describe('buildTargets', () => {
   const aiFarms = state.board.filter((t) => t.building?.owner === 'ai');
   const nearKeys = new Set(humanFarms.flatMap((t) => neighbors(t.coord).map(coordKey)));
   const farmKeys = state.board
-    .filter((t) => !t.building && t.province !== 'desert' && nearKeys.has(coordKey(t.coord)))
+    .filter((t) => !t.building && t.province !== 'desert' && t.province !== 'sea' && nearKeys.has(coordKey(t.coord)))
     .map((t) => coordKey(t.coord))
     .sort();
   const rich = {

@@ -53,28 +53,32 @@ describe('neighbors', () => {
 });
 
 describe('generateBoard', () => {
-  it('places desert in the center and uses the full province pool', () => {
+  it('places desert in the center, floods a checkered sea fringe, and uses the full province pool', () => {
     const board = generateBoard('classic', mulberry32(42));
     expect(board).toHaveLength(19);
     expect(board.find((t) => t.coord.q === 0 && t.coord.r === 0)?.province).toBe('desert');
     const counts = new Map<string, number>();
     for (const t of board) counts.set(t.province, (counts.get(t.province) ?? 0) + 1);
-    expect(counts.get('forest')).toBe(4);
-    expect(counts.get('farmland')).toBe(4);
-    expect(counts.get('pasture')).toBe(4);
-    expect(counts.get('quarry')).toBe(3);
-    expect(counts.get('mine')).toBe(3);
+    // The sea fringe takes every other boundary tile: 6 of the classic 12 ring tiles.
+    expect(counts.get('forest')).toBe(3);
+    expect(counts.get('farmland')).toBe(3);
+    expect(counts.get('pasture')).toBe(3);
+    expect(counts.get('quarry')).toBe(2);
+    expect(counts.get('mine')).toBe(1);
     expect(counts.get('desert')).toBe(1);
+    expect(counts.get('sea')).toBe(6);
   });
 
-  it('gives every non-desert tile a number token, with no adjacent 6/8', () => {
+  it('gives every productive tile a number token, with no adjacent 6/8', () => {
     const board = generateBoard('classic', mulberry32(7));
-    const nonDesert = board.filter((t) => t.province !== 'desert');
-    expect(nonDesert).toHaveLength(18);
-    for (const t of nonDesert) expect(t.numberToken).not.toBeNull();
+    const productive = board.filter((t) => t.province !== 'desert' && t.province !== 'sea');
+    expect(productive).toHaveLength(12);
+    for (const t of productive) expect(t.numberToken).not.toBeNull();
+    // Sea tiles produce nothing, so they carry no token at all.
+    for (const t of board) if (t.province === 'sea') expect(t.numberToken).toBeNull();
 
     const byKey = new Map(board.map((t) => [coordKey(t.coord), t]));
-    for (const t of nonDesert) {
+    for (const t of productive) {
       if (t.numberToken !== 6 && t.numberToken !== 8) continue;
       for (const n of neighbors(t.coord)) {
         const neighbor = byKey.get(coordKey(n));
@@ -138,7 +142,7 @@ describe('board variants', () => {
       expect(counts.get('quarry')!, `${v} quarry`).toBeGreaterThan(0);
       expect(counts.get('desert') ?? 0, `${v} deserts`).toBe(variantDeserts(v));
       for (const t of board) {
-        if (t.province === 'desert') expect(t.numberToken).toBeNull();
+        if (t.province === 'desert' || t.province === 'sea') expect(t.numberToken).toBeNull();
         else expect(t.numberToken).not.toBeNull();
       }
     }

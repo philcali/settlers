@@ -1,14 +1,15 @@
-import type { BuildingType, GameState, PlayerId, PlayerState, Province, Resource, Tile } from './types';
+import type { BuildingType, GameState, LandProvince, PlayerId, PlayerState, Resource, Tile } from './types';
 import {
   BUILDING_COSTS,
   BUILDING_POINTS,
   GARRISON,
+  PORT_COST,
   PROVINCE_RESOURCE,
   RESOURCES,
   VICTORY_POINTS,
   coordKey,
 } from './types';
-import { neighbors } from './board';
+import { isCoastalTile, neighbors } from './board';
 
 /** How many of the tile's resource a building of each tier produces per matching roll. */
 export const PRODUCTION: Record<BuildingType, number> = { farm: 1, manor: 2, castle: 3 };
@@ -18,7 +19,7 @@ export function rollYields(board: Tile[], value: number): Record<PlayerId, Parti
   const gains: Record<PlayerId, Partial<Record<Resource, number>>> = { human: {}, ai: {} };
   for (const t of board) {
     if (t.numberToken !== value || !t.building || t.hasBandit || t.province === 'desert') continue;
-    const res = PROVINCE_RESOURCE[t.province as Exclude<Province, 'desert'>];
+    const res = PROVINCE_RESOURCE[t.province as LandProvince];
     const owner = gains[t.building.owner];
     owner[res] = (owner[res] ?? 0) + PRODUCTION[t.building.type];
   }
@@ -50,11 +51,11 @@ export function robberSteal(state: GameState, roller: PlayerId, rng: () => numbe
   return { next: { ...state, players }, stole };
 }
 
-/** Tile keys a 7-roller may move the bandit to: the opponent's tiles, or empty non-desert tiles if they have no buildings. */
+/** Tile keys a 7-roller may move the bandit to: the opponent's tiles, or empty land tiles if they have no buildings. */
 export function robberTargets(state: GameState, player: PlayerId): string[] {
   const opp: PlayerId = player === 'human' ? 'ai' : 'human';
   const oppTiles = state.board.filter((t) => t.building?.owner === opp);
-  const pool = oppTiles.length > 0 ? oppTiles : state.board.filter((t) => !t.building && t.province !== 'desert');
+  const pool = oppTiles.length > 0 ? oppTiles : state.board.filter((t) => !t.building && t.province !== 'desert' && t.province !== 'sea');
   return pool.map((t) => coordKey(t.coord));
 }
 
@@ -111,10 +112,25 @@ export function checkWinner(state: GameState): PlayerId | null {
 export function canBuild(state: GameState, player: PlayerId, tileKey: string, building: BuildingType): boolean {
   if (state.phase !== 'playing') return false;
   const tile = state.board.find((t) => coordKey(t.coord) === tileKey);
-  if (!tile || tile.building || tile.province === 'desert') return false;
+  if (!tile || tile.building || tile.province === 'desert' || tile.province === 'sea') return false;
   if (!canAfford(state.players[player], building)) return false;
   // Must expand from your existing settlements
   return state.board.some((t) => t.building?.owner === player && isAdjacent(t.coord, tile.coord));
+}
+
+/**
+ * May `player` build a port on the tile at `tileKey`? Ports are infrastructure, not
+ * part of the farm → manor → castle chain: they go on coastal land tiles only (a land
+ * tile touching the sea), at most one per tile, and the player must be able to pay
+ * PORT_COST. Unlike a farm, a port needs no settlement alongside it — the coast is
+ * its own claim.
+ */
+export function canBuildPort(state: GameState, player: PlayerId, tileKey: string): boolean {
+  if (state.phase !== 'playing') return false;
+  const tile = state.board.find((t) => coordKey(t.coord) === tileKey);
+  if (!tile || tile.province === 'sea' || tile.port) return false;
+  if (!isCoastalTile(state.board, tile)) return false;
+  return (Object.entries(PORT_COST) as [Resource, number][]).every(([res, n]) => state.players[player].resources[res] >= n);
 }
 
 const NEXT_BUILDING: Record<BuildingType, BuildingType | null> = {

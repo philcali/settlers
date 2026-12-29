@@ -188,10 +188,10 @@ describe('deploy', () => {
 const flanked = (castle: number, farm: number): GameState => ({
   ...fullSetup(),
   board: [
-    { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle },
-    { coord: { q: 0, r: -1 }, province: 'farmland', numberToken: 4, building: { type: 'farm' as const, owner: 'human' as const }, hasBandit: false, deployed: farm },
-    { coord: { q: 1, r: -1 }, province: 'mine', numberToken: 2, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: 0 },
-    { coord: { q: 1, r: 0 }, province: 'pasture', numberToken: 8, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, deployed: 0 },
+    { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle, port: null },
+    { coord: { q: 0, r: -1 }, province: 'farmland', numberToken: 4, building: { type: 'farm' as const, owner: 'human' as const }, hasBandit: false, deployed: farm, port: null },
+    { coord: { q: 1, r: -1 }, province: 'mine', numberToken: 2, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: 0, port: null },
+    { coord: { q: 1, r: 0 }, province: 'pasture', numberToken: 8, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, deployed: 0, port: null },
   ] as Tile[],
 });
 
@@ -337,9 +337,9 @@ describe('ai army policy', () => {
     const mk = (castle: number, manor: number, farm: number): GameState => ({
       ...fullSetup(),
       board: [
-        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle },
-        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: manor },
-        { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, deployed: farm },
+        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle, port: null },
+        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: manor, port: null },
+        { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, deployed: farm, port: null },
       ],
     });
     expect(aiWantsOnslaught(mk(1, 0, 0))).toBeNull(); // nothing staged
@@ -361,9 +361,9 @@ describe('ai army policy', () => {
     const s: GameState = {
       ...fullSetup(),
       board: [
-        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle', owner: 'human' }, hasBandit: false, deployed: 1 },
-        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor', owner: 'ai' }, hasBandit: false, deployed: 0 },
-        { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm', owner: 'ai' }, hasBandit: false, deployed: 0 },
+        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle', owner: 'human' }, hasBandit: false, deployed: 1, port: null },
+        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor', owner: 'ai' }, hasBandit: false, deployed: 0, port: null },
+        { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm', owner: 'ai' }, hasBandit: false, deployed: 0, port: null },
       ],
     };
     const two = withPlayer(s, 'ai', { units: 2 });
@@ -378,9 +378,9 @@ describe('ai army policy', () => {
     const mk = (castle: number, manor: number, farm: number, units: number): GameState => ({
       ...withPlayer(zeroed(fullSetup()), 'ai', { units, recruitedThisTurn: 4 }),
       board: [
-        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle },
-        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: manor },
-        { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, deployed: farm },
+        { coord: { q: 0, r: 0 }, province: 'forest', numberToken: 6, building: { type: 'castle' as const, owner: 'human' as const }, hasBandit: false, deployed: castle, port: null },
+        { coord: { q: 1, r: 0 }, province: 'farmland', numberToken: 4, building: { type: 'manor' as const, owner: 'ai' as const }, hasBandit: false, deployed: manor, port: null },
+        { coord: { q: -1, r: 0 }, province: 'mine', numberToken: 2, building: { type: 'farm' as const, owner: 'ai' as const }, hasBandit: false, deployed: farm, port: null },
       ],
     });
     const three = reduce(mk(1, 2, 1, 3), { type: 'ADVANCE_TURN', seed: 1 });

@@ -51,6 +51,38 @@ export function variantCoords(variant: BoardVariant): Coord[] {
   }
 }
 
+/** Angle of a tile's centre as seen from the board origin — orders the coastal fringe. */
+const angleOf = (c: Coord): number => Math.atan2(1.5 * c.r, Math.sqrt(3) * (c.q + c.r / 2));
+
+/**
+ * Which tiles of a variant are open water. Every shape gets a checkered sea fringe:
+ * the boundary tiles (those touching empty space off-board), sorted by angle, with
+ * every other one flooded. No two sea tiles ever touch, so each one rings land and
+ * the coast is long and broken — plenty of coastal tiles for ports, and the land
+ * stays connected. The corridor keeps its isthmus and the two ring tiles that bridge
+ * the rooms to it on land: those three are the only route between the halves, and
+ * water there would cut the board in two.
+ */
+export function variantSeas(variant: BoardVariant): Coord[] {
+  const coords = variantCoords(variant);
+  const onBoard = new Set(coords.map(coordKey));
+  const boundary = coords.filter((c) => neighbors(c).some((n) => !onBoard.has(coordKey(n))));
+  const kept = variant === 'corridor' ? new Set(['0,0', '-1,0', '1,0']) : new Set<string>();
+  const fringe = boundary.filter((c) => !kept.has(coordKey(c)));
+  return [...fringe].sort((a, b) => angleOf(a) - angleOf(b)).filter((_, i) => i % 2 === 0);
+}
+
+/**
+ * A coastal tile is a land tile adjacent to at least one sea tile — the only ground a
+ * port may be built on. Sea tiles are not coastal; they are the sea.
+ */
+export function isCoastalTile(board: Tile[], t: Tile): boolean {
+  if (t.province === 'sea') return false;
+  return neighbors(t.coord).some((n) =>
+    board.some((o) => o.province === 'sea' && o.coord.q === n.q && o.coord.r === n.r),
+  );
+}
+
 /** How many desert tiles a variant starts with. The corridor has none: a desert isthmus
  *  would be unbuildable, and `canBuild` requires touching your own buildings, so the two
  *  halves would be permanently cut apart and no invasion could ever connect them. */
@@ -160,9 +192,11 @@ function highTokenSlots(coords: Coord[]): Coord[] {
 }
 
 /**
- * Generate a board of the chosen shape: desert tiles placed at the centre of the
- * symmetric variants, shuffled provinces, and number tokens with no two 6s/8s
- * adjacent. Pass `rng` for determinism in tests.
+ * Generate a board of the chosen shape: a checkered sea fringe around the landmass,
+ * desert tiles placed at the centre of the symmetric variants, shuffled provinces,
+ * and number tokens with no two 6s/8s adjacent. Sea tiles produce nothing and hold
+ * no land buildings — they exist to make coastal tiles (and ports) possible.
+ * Pass `rng` for determinism in tests.
  */
 export function generateBoard(variant: BoardVariant = 'classic', rng: () => number = Math.random): Tile[] {
   const coords = variantCoords(variant);
@@ -170,36 +204,38 @@ export function generateBoard(variant: BoardVariant = 'classic', rng: () => numb
   // Symmetric boards put the desert dead centre; the corridor has none.
   const centre = coords.find((c) => c.q === 0 && c.r === 0);
   const desertCoords = new Set(centre && deserts > 0 ? [coordKey(centre)] : []);
+  const seaCoords = new Set(variantSeas(variant).map(coordKey));
 
-  const productive = coords.filter((c) => !desertCoords.has(coordKey(c)));
+  const productive = coords.filter((c) => !desertCoords.has(coordKey(c)) && !seaCoords.has(coordKey(c)));
   const provinces = shuffle(provincePool(productive.length), rng);
   const provinceOf = new Map<string, Province>();
   productive.forEach((c, i) => provinceOf.set(coordKey(c), provinces[i]!));
 
   const tiles: Tile[] = coords.map((coord) => ({
     coord,
-    province: provinceOf.get(coordKey(coord)) ?? ('desert' as Province),
+    province: seaCoords.has(coordKey(coord)) ? ('sea' as Province) : (provinceOf.get(coordKey(coord)) ?? ('desert' as Province)),
     numberToken: null,
     building: null,
+    port: null,
     hasBandit: false,
     deployed: 0,
   }));
 
-  const nonDesert = tiles.filter((t) => t.province !== 'desert');
-  const pool = tokenPool(nonDesert.length);
+  const producing = tiles.filter((t) => t.province !== 'desert' && t.province !== 'sea');
+  const pool = tokenPool(producing.length);
   const high = shuffle(pool.filter((n) => n === 6 || n === 8), rng);
   const low = shuffle(pool.filter((n) => n !== 6 && n !== 8), rng);
   // The 6/8 tokens go on an independent set, so the rule holds whatever the shuffles do.
-  const slots = new Set(shuffle(highTokenSlots(nonDesert.map((t) => t.coord)), rng).slice(0, high.length).map(coordKey));
+  const slots = new Set(shuffle(highTokenSlots(producing.map((t) => t.coord)), rng).slice(0, high.length).map(coordKey));
   const tokenAt = new Map<string, number>();
-  nonDesert.forEach((t) => {
+  producing.forEach((t) => {
     const key = coordKey(t.coord);
     if (slots.has(key)) return;
     tokenAt.set(key, low.shift()!);
   });
   let slotIndex = 0;
   for (const key of slots) tokenAt.set(key, high[slotIndex++ % high.length]!);
-  nonDesert.forEach((t) => {
+  producing.forEach((t) => {
     t.numberToken = tokenAt.get(coordKey(t.coord)) ?? null;
   });
 

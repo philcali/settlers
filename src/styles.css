@@ -982,6 +982,10 @@ body {
   cursor: default;
 }
 
+.hex-sea {
+  fill: #2a5875;
+}
+
 .hex--selectable {
   cursor: pointer;
 }

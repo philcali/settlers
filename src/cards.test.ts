@@ -10,7 +10,8 @@ const rng = (n: number) => mulberry32(n);
 /** Ensure the player holds a card of the given subtype, drawing more if needed (all deterministic). */
 function holding(state: GameState, player: PlayerId, subtype: string): { state: GameState; card: Card } {
   let s = state;
-  for (let i = 0; i < 12 && !s.players[player].hand.some((c) => c.subtype === subtype); i++) {
+  // Enough draws to empty the 104-card deck, whichever order the seed's shuffle landed it in.
+  for (let i = 0; i < 30 && !s.players[player].hand.some((c) => c.subtype === subtype); i++) {
     s = reduce(s, { type: 'DRAW_CARDS', player, count: 4, seed: 1000 + i });
   }
   const card = s.players[player].hand.find((c) => c.subtype === subtype)!;
