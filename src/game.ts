@@ -24,6 +24,7 @@ import {
   garrisonOf,
   isAdjacent,
   moveBandit,
+  portGarrisonOf,
   robberSteal,
   robberTargets,
   rollYields,
@@ -61,8 +62,8 @@ export function createGame(seed: number, variant: BoardVariant = 'classic'): Gam
     currentPlayer: 'human',
     placementsLeft: { human: 2, ai: 2 },
     players: {
-      human: { id: 'human', name: 'You', resources: empty(), hand: [], units: 0, recruitedThisTurn: 0 },
-      ai: { id: 'ai', name: 'AI', resources: empty(), hand: [], units: 0, recruitedThisTurn: 0 },
+      human: { id: 'human', name: 'You', resources: empty(), hand: [], units: 0, ships: 0, recruitedThisTurn: 0 },
+      ai: { id: 'ai', name: 'AI', resources: empty(), hand: [], units: 0, ships: 0, recruitedThisTurn: 0 },
     },
     board,
     dice: { value: null, individual: null },
@@ -570,8 +571,33 @@ export function reduce(state: GameState, action: GameAction): GameState {
     case 'DEPLOY': {
       if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
       const p = state.players[action.player];
-      if (p.units <= 0) return state;
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey);
+      if (action.ship) {
+        // Naval deploy: 1 reserve ship → the player's own port, max 2 ships per port.
+        // The same shape of checks as the land path below: reserve, then tile legality,
+        // then the order budget — an illegal target is refused without charging.
+        if (p.ships <= 0) return state;
+        if (!tile || tile.port !== action.player || tile.ships >= 2) return state;
+        if (!hasOrder(state, action.player)) return noOrders(state);
+        const board = state.board.map((t) =>
+          coordKey(t.coord) === action.tileKey ? { ...t, ships: t.ships + 1 } : t,
+        );
+        const you = action.player === 'human';
+        return spendOrder(
+          {
+            ...state,
+            board,
+            players: { ...state.players, [action.player]: { ...p, ships: p.ships - 1 } },
+            message: you
+              ? `You stage a ship at your port — naval garrison now ${portGarrisonOf(tile) + 1}.`
+              : `The AI stages a ship at its port.`,
+            log: pushLog(state, action.player, `staged a ship at port ${action.tileKey}`),
+          },
+          action.player,
+        );
+      }
+      // Land deploy: 1 reserve unit → the player's own building, max 2 stationed per tile.
+      if (p.units <= 0) return state;
       if (!tile?.building || tile.building.owner !== action.player || tile.deployed >= 2) return state;
       if (!hasOrder(state, action.player)) return noOrders(state);
       const board = state.board.map((t) =>

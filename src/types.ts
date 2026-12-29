@@ -44,6 +44,12 @@ export interface Tile {
   /** Units of the owner's army stationed here (max 2). Each adds +1 to the garrison. */
   deployed: number;
   /**
+   * Ships of the port owner's navy staged here (max 2) — the naval mirror of `deployed`.
+   * Only meaningful where `port` is set; always 0 on tiles without a port. Each staged
+   * ship adds +1 to the port's defensive strength (see `portGarrisonOf` in rules.ts).
+   */
+  ships: number;
+  /**
    * Who owns the port on this tile, if anyone. Ports are infrastructure, not part of the
    * BuildingType chain: they sit on coastal land tiles only, one per tile, and pay no
    * victory points. Sea tiles never hold one.
@@ -73,6 +79,18 @@ export interface PlayerState {
   hand: Card[];
   /** Reserve pool: recruited units waiting to be forward-deployed. */
   units: number;
+  /**
+   * Navy reserve: ships waiting to be staged at ports.
+   *
+   * Model choice — a separate typed counter, not one pooled count with a type flag:
+   * the reserve here is a flat number per unit kind, and ships differ from land units
+   * in every rule that touches them (where they deploy — ports, not buildings; the
+   * per-tile cap; future recruitment costs). Keeping `ships` beside `units` mirrors
+   * the existing shape, keeps every `units` call site untouched, and makes the two
+   * pools impossible to confuse at a glance. A single pooled count with a flag would
+   * force every reader to disambiguate for no gameplay gain.
+   */
+  ships: number;
   /** Units recruited so far this turn (capped at one per owned building). */
   recruitedThisTurn: number;
 }
@@ -171,8 +189,12 @@ export type GameAction =
   | { type: 'RESPOND_TRADE'; player: PlayerId; accept: boolean }
   /** Raise one unit at the cost of RECRUIT_COST (capped at one per owned building per turn). */
   | { type: 'RECRUIT'; player: PlayerId }
-  /** Forward-deploy: teleport one reserve unit onto one of the player's own buildings (max 2 stationed per tile). */
-  | { type: 'DEPLOY'; player: PlayerId; tileKey: string }
+  /**
+   * Forward-deploy: teleport one reserve unit onto one of the player's own buildings
+   * (max 2 stationed per tile). With `ship: true`, stages one reserve ship at the
+   * player's own port instead (max 2 ships per port).
+   */
+  | { type: 'DEPLOY'; player: PlayerId; tileKey: string; ship?: boolean }
   /** Commit one deployed unit against an adjacent enemy building; a seeded roll decides capture or loss. */
   | { type: 'INVADE'; player: PlayerId; tileKey: string; seed: number }
   /** Spend three deployed units to raze an adjacent enemy building outright. */

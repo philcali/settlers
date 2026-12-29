@@ -22,6 +22,7 @@ const mkTile = (
   hasBandit: bandit,
   deployed,
   port: null,
+  ships: 0,
 });
 
 describe('canAfford', () => {

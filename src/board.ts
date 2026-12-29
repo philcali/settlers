@@ -219,6 +219,7 @@ export function generateBoard(variant: BoardVariant = 'classic', rng: () => numb
     port: null,
     hasBandit: false,
     deployed: 0,
+    ships: 0,
   }));
 
   const producing = tiles.filter((t) => t.province !== 'desert' && t.province !== 'sea');

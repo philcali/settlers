@@ -19,6 +19,7 @@ const synthBoard = (): Tile[] => {
     port: null,
     hasBandit: false,
     deployed: 0,
+    ships: 0,
   });
   return [
     mk(0, 0, 'forest'), // coastal — touches the sea at (0,-1) and (-1,0)

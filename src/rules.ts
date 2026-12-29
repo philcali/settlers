@@ -155,6 +155,13 @@ export function buildTargets(state: GameState, player: PlayerId, mode: BuildingT
 export const garrisonOf = (t: Tile): number =>
   t.building ? GARRISON[t.building.type] + (t.hasBandit ? 1 : 0) + t.deployed : 0;
 
+/**
+ * The garrison-equivalent for a port: the ships staged there are its defensive strength.
+ * Kept beside `garrisonOf` but deliberately not folded into it — ports are infrastructure,
+ * not buildings, and a tile's land garrison and naval garrison answer to different rules.
+ */
+export const portGarrisonOf = (t: Tile): number => (t.port ? t.ships : 0);
+
 /** Enemy-occupied tiles touching one of `player`'s buildings — the legal invasion targets. */
 export function invadeTargets(state: GameState, player: PlayerId): string[] {
   if (state.phase !== 'playing') return [];
@@ -173,6 +180,20 @@ export function deployTargets(state: GameState, player: PlayerId): string[] {
   if (state.phase !== 'playing') return [];
   return state.board
     .filter((t) => t.building?.owner === player && t.deployed < 2)
+    .map((t) => coordKey(t.coord));
+}
+
+/**
+ * The player's own ports that can still berth a ship — the naval mirror of `deployTargets`:
+ * a port is a valid target while it holds fewer than 2 staged ships and the player has a
+ * ship in reserve to stage. Unlike `deployTargets`, the reserve check lives here: the navy
+ * reserve is the only thing that makes a port worth staging, so an empty pool yields no
+ * targets at all.
+ */
+export function navalDeployTargets(state: GameState, player: PlayerId): string[] {
+  if (state.phase !== 'playing' || state.players[player].ships <= 0) return [];
+  return state.board
+    .filter((t) => t.port === player && t.ships < 2)
     .map((t) => coordKey(t.coord));
 }
 
