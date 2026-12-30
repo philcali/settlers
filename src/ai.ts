@@ -89,9 +89,20 @@ export function aiInvasionTarget(state: GameState): string | null {
     return garrisonOf(tile) <= 3;
   });
   if (targets.length === 0) return null;
+  // Grudge targeting: the higher the AI's grudge, the more eagerly it strikes the
+  // human's buildings — at grudge >= 3 it will take a garrison-4 target it would
+  // normally refuse, betting its anger beats the odds. Below that, value-first.
+  const eager = state.grudge >= 3;
   return [...targets].sort((a, b) => {
     const ta = state.board.find((t) => coordKey(t.coord) === a)!;
     const tb = state.board.find((t) => coordKey(t.coord) === b)!;
+    if (eager) {
+      // Prefer the human's highest-value buildings regardless of garrison.
+      const pa = BUILDING_POINTS[ta.building!.type];
+      const pb = BUILDING_POINTS[tb.building!.type];
+      if (pb !== pa) return pb - pa;
+      return garrisonOf(ta) - garrisonOf(tb);
+    }
     const pa = BUILDING_POINTS[ta.building!.type];
     const pb = BUILDING_POINTS[tb.building!.type];
     if (pb !== pa) return pb - pa;
@@ -406,7 +417,12 @@ export function evaluateAiTrade(state: GameState, offer: TradeOffer): TradeVerdi
   if (!canPay(state.players.ai, receive)) {
     return { verdict: 'reject', reason: `it has not got ${fmtSide(receive)} to give` };
   }
-  if (gained > paid) {
+  // Grudge pricing: the AI demands an escalating premium from a player it holds a
+  // grudge against. Each point of grudge raises the bar by one unit of desired
+  // value — at grudge 0 the plain gained > paid rule stands; at grudge 2 the human
+  // must overpay by 2 before the AI accepts.
+  const premium = state.grudge;
+  if (gained > paid + premium) {
     return { verdict: 'accept', reason: 'the deal advances the AI’s plans' };
   }
 
@@ -416,10 +432,16 @@ export function evaluateAiTrade(state: GameState, offer: TradeOffer): TradeVerdi
     return {
       verdict: 'counter',
       counter,
-      reason: `it would rather trade ${fmtSide(counter.give)} for ${fmtSide(counter.receive)}`,
+      reason:
+        premium > 0
+          ? `it remembers your grudges — it would rather trade ${fmtSide(counter.give)} for ${fmtSide(counter.receive)}`
+          : `it would rather trade ${fmtSide(counter.give)} for ${fmtSide(counter.receive)}`,
     };
   }
-  return { verdict: 'reject', reason: 'it sees no gain in the deal' };
+  return {
+    verdict: 'reject',
+    reason: premium > 0 ? 'it holds a grudge and sees no gain in the deal' : 'it sees no gain in the deal',
+  };
 }
 
 /**

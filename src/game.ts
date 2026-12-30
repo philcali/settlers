@@ -137,6 +137,7 @@ export function createGame(seed: number, variant: BoardVariant = 'classic'): Gam
     aiInvaded: false,
     ordersLeft: { human: ORDERS_PER_TURN, ai: ORDERS_PER_TURN },
     variant,
+    grudge: 0,
   };
 }
 
@@ -323,8 +324,11 @@ export function reduce(state: GameState, action: GameAction): GameState {
       const next = moveBandit(state, action.tileKey);
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey);
       const who = action.player === 'human' ? 'You' : 'AI';
+      // Grudge: the human parking the bandit on an AI building is a slight the AI remembers.
+      const banditSlight = action.player === 'human' && tile?.building?.owner === 'ai';
       return {
         ...next,
+        grudge: next.grudge + (banditSlight ? 1 : 0),
         robberPending: null,
         message: tile?.province ? `${who} moved the bandit onto the ${tile.province}.` : `${who} moved the bandit.`,
         log: pushLog(state, action.player, `moved the bandit to ${action.tileKey}`),
@@ -541,6 +545,9 @@ export function reduce(state: GameState, action: GameAction): GameState {
         return spendOrder(
           {
             ...state,
+            // Grudge: a trade refusal is a slight the AI remembers — it raised the
+            // bar on the human's offer, and the human feels the price hike.
+            grudge: state.grudge + 1,
             message: `The AI refuses — ${v.reason}.`,
             log: pushLog(state, 'human', `proposed a trade; the AI refused (${v.reason})`),
           },
@@ -654,11 +661,21 @@ export function reduce(state: GameState, action: GameAction): GameState {
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
       const g = garrisonOf(tile);
       const you = action.player === 'human';
+      // Grudge: one counter, one direction — `grudge` is how much the AI remembers
+      // being wronged by the human. Slights that raise it: the human's failed
+      // invasion against an AI building, the AI refusing a trade, and the human
+      // placing the bandit on an AI building. The AI's grudge makes it price the
+      // human worse in trade and target the human's tiles more eagerly; the human
+      // reads the same count in the HUD as the AI's mood. AI invades that fall
+      // raise nothing — the AI does not hold grudges against itself.
+      const invadeSlightOnAi = action.player === 'human' && tile.building?.owner === 'ai';
+      const grudgeDelta = invadeSlightOnAi ? 1 : 0;
       // The order is spent either way — the staged unit is committed whether it takes the tile or falls.
       const spent = spendOrder(state, action.player);
       const next: GameState = {
         ...spent,
         board: staged,
+        grudge: spent.grudge + grudgeDelta,
         aiInvaded: action.player === 'ai' ? true : spent.aiInvaded,
       };
       if (rollBeatsGarrison(roll, g)) {

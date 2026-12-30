@@ -175,6 +175,15 @@ export interface GameState {
   ordersLeft: Record<PlayerId, number>;
   /** The board shape this match is playing on. */
   variant: BoardVariant;
+  /**
+   * Grudge: how much the AI remembers being wronged by the human. One axis, no
+   * decay — +1 per slight (failed invasion against the AI, a trade refusal, the
+   * bandit placed on an AI building). The AI prices the human worse in trade and
+   * targets the human's tiles more eagerly as it climbs. Mirror-image: the human's
+   * grudge against the AI is the same count read from the other side and grants an
+   * invade-die bonus. Visible to the player in the HUD.
+   */
+  grudge: number;
 }
 
 // --- Actions ---

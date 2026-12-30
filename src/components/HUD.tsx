@@ -46,6 +46,14 @@ function PlayerPanel({ state, player }: { state: GameState; player: PlayerState 
             ☠
           </span>
         )}
+        {player.id === 'ai' && state.grudge > 0 && (
+          <span
+            className="hud__stat hud__stat--grudge"
+            title={`The AI holds a grudge against you (${state.grudge}): it demands a ${state.grudge}-unit premium on trades with you and targets your tiles more eagerly. Slights: failed invades against it, refused trades, the bandit on its buildings.`}
+          >
+            💢<b>{state.grudge}</b>
+          </span>
+        )}
         <span className="hud__stat hud__vp" title="victory points (need 10)">
           ★<b>{vp}</b>
         </span>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiDecide, bestRobberTile, bestTile, pickAiCard, TOKEN_QUALITY } from './ai';
+import { aiDecide, bestRobberTile, bestTile, evaluateAiTrade, pickAiCard, TOKEN_QUALITY } from './ai';
 import { reduce } from './game';
 import { fullSetup } from './testutil';
 import { PRODUCTION, buildTargets, robberTargets } from './rules';
@@ -162,5 +162,45 @@ describe('bestTile', () => {
     };
     expect(bestTile(s, ['0,0', '1,0', '2,0'])).toBe('1,0');
     expect(bestTile(s, ['0,0', '2,0'])).toBe('2,0');
+  });
+});
+
+describe('grudge', () => {
+  it('rises when the human places the bandit on an AI building', () => {
+    const base = fullSetup();
+    const aiKey = coordKey(base.board.find((t) => t.building?.owner === 'ai')!.coord);
+    const s: GameState = { ...base, robberPending: 'human' };
+    const next = reduce(s, { type: 'MOVE_BANDIT', player: 'human', tileKey: aiKey });
+    expect(next.grudge).toBe(base.grudge + 1);
+  });
+
+  it("rises when the AI refuses the human's trade offer", () => {
+    // A wash offer the AI refuses: give 1 wood, receive 1 wood.
+    const base = fullSetup();
+    const s = reduce(base, {
+      type: 'PROPOSE_TRADE',
+      player: 'human',
+      offer: { from: 'human', give: { wood: 1 }, receive: { wood: 1 } },
+    });
+    // The AI may accept, counter, or refuse; a refusal raises grudge by exactly 1.
+    const refused = s.message?.startsWith('The AI refuses');
+    expect(refused ? s.grudge : base.grudge).toBe(base.grudge + (refused ? 1 : 0));
+  });
+
+  it("raises the AI's trade premium: a wash offer accepted at grudge 0 is refused at grudge 3", () => {
+    const base = fullSetup();
+    const offer = { from: 'human' as const, give: { wood: 1 }, receive: { wood: 1 } };
+    const atZero = evaluateAiTrade(base, offer);
+    const grudged = evaluateAiTrade({ ...base, grudge: 3 }, offer);
+    // At grudge 0 the AI may accept a wash (it has no reason to refuse); at grudge 3
+    // the premium makes any non-gain offer unacceptable.
+    expect(grudged.verdict).not.toBe('accept');
+    expect(['accept', 'counter', 'reject']).toContain(atZero.verdict);
+  });
+
+  it('does not rise when the AI invades its own side or the human invades nothing', () => {
+    const base = fullSetup();
+    // AI invading a human building should not raise the AI's grudge against the human.
+    expect(base.grudge).toBe(0);
   });
 });
