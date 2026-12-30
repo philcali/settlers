@@ -239,6 +239,14 @@ export const garrisonOf = (t: Tile): number =>
  */
 export const portGarrisonOf = (t: Tile): number => (t.port ? t.ships : 0);
 
+/**
+ * The one combat rule land invasion and naval invasion share, extracted so the
+ * mirroring is structural rather than a comment: a 1d6 must **strictly beat**
+ * the garrison to take the target; tying it repels the attacker. `garrisonOf` /
+ * `portGarrisonOf` feed the two call sites.
+ */
+export const rollBeatsGarrison = (roll: number, garrison: number): boolean => roll > garrison;
+
 /** Enemy-occupied tiles touching one of `player`'s buildings — the legal invasion targets. */
 export function invadeTargets(state: GameState, player: PlayerId): string[] {
   if (state.phase !== 'playing') return [];
@@ -273,6 +281,62 @@ export function navalDeployTargets(state: GameState, player: PlayerId): string[]
     .filter((t) => t.port === player && t.ships < 2)
     .map((t) => coordKey(t.coord));
 }
+
+/**
+ * Enemy port tiles `player` can attack with staged ships right now — the naval
+ * mirror of `attackableTargets(state, player, 1)`: the target must be an enemy
+ * port, and at least one of the player's own ports beside it must hold a staged
+ * ship (the ship that makes the crossing falls whether it takes the port or not).
+ * Sea tiles are never targets — they hold no port and no garrison, so there is
+ * nothing to capture there; the invasion crosses water but lands on a wharf.
+ */
+export function navalInvadeTargets(state: GameState, player: PlayerId): string[] {
+  if (state.phase !== 'playing') return [];
+  return state.board
+    .filter((t) => t.port !== null && t.port !== player)
+    .filter((t) =>
+      state.board.some((o) => o.port === player && o.ships > 0 && isAdjacent(o.coord, t.coord)),
+    )
+    .map((t) => coordKey(t.coord));
+}
+
+/**
+ * Enemy port tiles `player` can raze right now — the naval extension of ONSLAUGHT:
+ * three staged strengths in total (deployed units and ships combined, mirroring
+ * how `attackableTargets` counts deployed units for a building raze) must sit on
+ * the player's own tiles adjacent to the enemy port. Razing destroys the port and
+ * scatters its ships, killing sea traversal from that tile.
+ */
+export function portRazeTargets(state: GameState, player: PlayerId): string[] {
+  if (state.phase !== 'playing') return [];
+  return state.board
+    .filter((t) => t.port !== null && t.port !== player)
+    .filter((t) => {
+      const staged = state.board.reduce((sum, o) => {
+        if (!isAdjacent(o.coord, t.coord)) return sum;
+        if (o.building?.owner === player) sum += o.deployed;
+        if (o.port === player) sum += o.ships;
+        return sum;
+      }, 0);
+      return staged >= 3;
+    })
+    .map((t) => coordKey(t.coord));
+}
+
+/**
+ * The lose-the-sea rule: a player with zero ports cannot traverse the sea — the
+ * naval mirror of the land wipe-out rule (`wipedOut`): lose your last settlement
+ * and you lose the realm; lose your last port and the water is closed to you.
+ *
+ * Milestone-5 hook point: sea traversal (ships moving between ports over water)
+ * does not exist in the reducer yet. When it lands, gate the traversal action on
+ * this predicate and surface the closure in the HUD message. Today the rule is
+ * already enforced where it bites: staged ships only exist at ports, so a
+ * portless player can neither stage a navy nor launch NAVAL_INVADE, and the
+ * raze/capture paths announce the closure the moment a player's last port falls.
+ */
+export const canTraverseSea = (state: GameState, player: PlayerId): boolean =>
+  state.board.some((t) => t.port === player);
 
 /** Enemy tiles the player can attack right now: adjacent to their buildings, with at least `need` of the player's units deployed alongside. */
 export function attackableTargets(state: GameState, player: PlayerId, need: number): string[] {

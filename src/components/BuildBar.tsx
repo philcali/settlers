@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { BuildingType, GameState, Resource, WarMode } from '../types';
 import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCE_ART } from '../types';
-import { attackableTargets, buildTargets, deployTargets, PRODUCTION } from '../rules';
+import { attackableTargets, buildTargets, deployTargets, navalInvadeTargets, portRazeTargets, PRODUCTION } from '../rules';
 import { canPay } from '../trade';
 
 const BUILD_INFO: Record<BuildingType, { hint: string }> = {
@@ -33,7 +33,7 @@ interface BuildBarProps {
 /**
  * Tabbed command bar shown while the game is in play: Build | Army | Trade.
  * Build: selecting a building highlights the legal tiles on the board; tapping one commits the action.
- * Army: recruit, deploy, invade, and raze orders. Trade: opens the market / AI trade panel.
+ * Army: recruit, deploy, invade, naval-invade, and raze orders. Trade: opens the market / AI trade panel.
  * Action buttons are disabled unless it's your turn and at least one legal target exists (which also
  * implies you can afford the cost, since buildTargets checks canAfford).
  */
@@ -47,8 +47,10 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode, o
   const owned = state.board.filter((t) => t.building?.owner === 'human').length;
   const canRecruit = hasOrders && canPay(p, RECRUIT_COST) && p.recruitedThisTurn < owned;
   const canInvade = hasOrders && attackableTargets(state, 'human', 1).length > 0;
+  const canNaval = hasOrders && navalInvadeTargets(state, 'human').length > 0;
   const canDeploy = hasOrders && p.units > 0 && deployTargets(state, 'human').length > 0;
-  const canRaze = hasOrders && attackableTargets(state, 'human', 3).length > 0;
+  const canRaze = hasOrders && (attackableTargets(state, 'human', 3).length > 0 || portRazeTargets(state, 'human').length > 0);
+  const stagedShips = state.board.reduce((n, t) => n + (t.port === 'human' ? t.ships : 0), 0);
   return (
     <div className="buildbar">
       <div className="buildbar__tabs" role="tablist" aria-label="Commands">
@@ -146,15 +148,27 @@ export function BuildBar({ state, mode, onMode, onRecruit, warMode, onWarMode, o
             </button>
             <button
               type="button"
+              className={`buildbar__btn${warMode === 'naval-invade' ? ' buildbar__btn--active' : ''}`}
+              disabled={!canNaval}
+              title={canNaval ? 'Tap a glowing enemy port to commit a staged ship (1 order)' : broke ? 'no orders left this turn' : 'no staged ships beside an enemy port'}
+              onClick={() => onWarMode(warMode === 'naval-invade' ? null : 'naval-invade')}
+            >
+              <span className="buildbar__name">
+                Naval <span className="buildbar__prod">⚓{stagedShips}</span>
+              </span>
+              <span className="buildbar__cost">1 staged ship → take a port</span>
+            </button>
+            <button
+              type="button"
               className={`buildbar__btn${warMode === 'onslaught' ? ' buildbar__btn--active' : ''}`}
               disabled={!canRaze}
-              title={canRaze ? 'Tap a glowing enemy building to raze it (1 order)' : broke ? 'no orders left this turn' : 'need 3 staged units beside an enemy building'}
+              title={canRaze ? 'Tap a glowing enemy building or port to raze it (1 order)' : broke ? 'no orders left this turn' : 'need 3 staged strengths beside an enemy building or port'}
               onClick={() => onWarMode(warMode === 'onslaught' ? null : 'onslaught')}
             >
               <span className="buildbar__name">
                 Raze <span className="buildbar__prod">⚔{p.units}</span>
               </span>
-              <span className="buildbar__cost">3 staged units → destroy a building</span>
+              <span className="buildbar__cost">3 staged → destroy a building or port</span>
             </button>
           </>
         )}

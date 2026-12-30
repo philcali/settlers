@@ -179,8 +179,8 @@ export interface GameState {
 
 // --- Actions ---
 
-/** Targeting mode for war actions: pick a glowing tile, then commit INVADE / DEPLOY / ONSLAUGHT. */
-export type WarMode = 'invade' | 'deploy' | 'onslaught';
+/** Targeting mode for war actions: pick a glowing tile, then commit INVADE / DEPLOY / ONSLAUGHT / NAVAL_INVADE. */
+export type WarMode = 'invade' | 'deploy' | 'onslaught' | 'naval-invade';
 
 export type GameAction =
   | { type: 'NEW_GAME'; seed: number; variant?: BoardVariant }
@@ -217,7 +217,18 @@ export type GameAction =
   | { type: 'DEPLOY'; player: PlayerId; tileKey: string; ship?: boolean }
   /** Commit one deployed unit against an adjacent enemy building; a seeded roll decides capture or loss. */
   | { type: 'INVADE'; player: PlayerId; tileKey: string; seed: number }
-  /** Spend three deployed units to raze an adjacent enemy building outright. */
+  /**
+   * Commit one staged ship against an adjacent enemy port — the naval mirror of
+   * INVADE: a seeded 1d6 must strictly beat the port's garrison (its staged ships)
+   * or the attack is repelled and the ship falls. Win and the port flips to the
+   * attacker, its staged ships captured into the attacker's navy reserve.
+   */
+  | { type: 'NAVAL_INVADE'; player: PlayerId; tileKey: string; seed: number }
+  /**
+   * Spend three staged strengths to raze an adjacent enemy target outright: three
+   * deployed units destroy an enemy building, or three combined (units + ships)
+   * destroy an enemy port.
+   */
   | { type: 'ONSLAUGHT'; player: PlayerId; tileKey: string }
   | { type: 'SET_MESSAGE'; message: string | null };
 

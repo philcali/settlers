@@ -19,6 +19,7 @@ import {
   attackableTargets,
   canBuild,
   canBuildPort,
+  canTraverseSea,
   canUpgrade,
   checkWinner,
   depredationSteal,
@@ -26,10 +27,13 @@ import {
   isAdjacent,
   moveBandit,
   movePirate,
+  navalInvadeTargets,
   pirateTargets,
   portGarrisonOf,
+  portRazeTargets,
   robberSteal,
   robberTargets,
+  rollBeatsGarrison,
   rollYields,
 } from './rules';
 import { evaluateAiTrade } from './ai';
@@ -54,6 +58,54 @@ function consumeDeployed(board: Tile[], player: PlayerId, aroundKey: string, n: 
   });
   return left === 0 ? next : null;
 }
+
+/**
+ * Remove `n` staged ships from the player's own ports adjacent to `aroundKey` —
+ * the naval mirror of `consumeDeployed`: the ships that "make the crossing."
+ * Returns null when fewer than `n` are staged (callers gate on the target lists
+ * first, so the null branch is unreachable in practice).
+ */
+function consumeShips(board: Tile[], player: PlayerId, aroundKey: string, n: number): Tile[] | null {
+  const around = keyToCoord(aroundKey);
+  let left = n;
+  const next = board.map((t) => {
+    if (left > 0 && t.port === player && t.ships > 0 && isAdjacent(t.coord, around)) {
+      const take = Math.min(t.ships, left);
+      left -= take;
+      return { ...t, ships: t.ships - take };
+    }
+    return t;
+  });
+  return left === 0 ? next : null;
+}
+
+/**
+ * Remove `n` staged strengths in total — deployed units first, then ships — from
+ * the player's own tiles adjacent to `aroundKey`. The combined pool is what a
+ * port raze demands ("3 staged units/ships"): land troops can escort the raze by
+ * standing on the shore beside the wharf. Returns null when fewer than `n` are staged.
+ */
+function consumeStaged(board: Tile[], player: PlayerId, aroundKey: string, n: number): Tile[] | null {
+  const around = keyToCoord(aroundKey);
+  let left = n;
+  const next = board.map((t) => {
+    if (left === 0) return t;
+    const ownsGround = t.building?.owner === player;
+    const ownsPort = t.port === player;
+    if ((!ownsGround && !ownsPort) || !isAdjacent(t.coord, around)) return t;
+    const takeUnits = ownsGround ? Math.min(t.deployed, left) : 0;
+    left -= takeUnits;
+    const takeShips = ownsPort ? Math.min(t.ships, left) : 0;
+    left -= takeShips;
+    if (takeUnits === 0 && takeShips === 0) return t;
+    return { ...t, deployed: t.deployed - takeUnits, ships: t.ships - takeShips };
+  });
+  return left === 0 ? next : null;
+}
+
+/** The lose-the-sea consequence, surfaced in the HUD message the moment a player's last port falls. */
+const seaClosedNote = (victim: PlayerId): string =>
+  victim === 'human' ? 'The sea is closed to you — no ports left.' : 'The sea is closed to the AI — no ports left.';
 
 export function createGame(seed: number, variant: BoardVariant = 'classic'): GameState {
   const rng = mulberry32(seed);
@@ -583,7 +635,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
         board: staged,
         aiInvaded: action.player === 'ai' ? true : spent.aiInvaded,
       };
-      if (roll > g) {
+      if (rollBeatsGarrison(roll, g)) {
         // Capture: the owner flips and the tile's stationed units are wiped out.
         const board = staged.map((t) =>
           coordKey(t.coord) === action.tileKey
@@ -610,6 +662,63 @@ export function reduce(state: GameState, action: GameAction): GameState {
           ? `Your unit falls against the garrison. (${roll} vs ${g})`
           : `The AI loses a unit against your garrison. (${roll} vs ${g})`,
         log: pushLog(state, action.player, `invaded ${action.tileKey} (${roll} vs ${g}) — repelled`),
+      };
+    }
+
+    case 'NAVAL_INVADE': {
+      if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
+      // Requires staging, exactly like INVADE: at least one of the player's ships must
+      // be staged at a port adjacent to the target. The staged ship is consumed either
+      // way — it either takes the port or falls to the garrison.
+      if (!navalInvadeTargets(state, action.player).includes(action.tileKey)) return state;
+      if (!hasOrder(state, action.player)) return noOrders(state);
+      const consumed = consumeShips(state.board, action.player, action.tileKey, 1)!;
+      const roll = 1 + Math.floor(mulberry32(action.seed)() * 6);
+      const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
+      const g = portGarrisonOf(tile);
+      const you = action.player === 'human';
+      // The order is spent either way — the staged ship is committed whether it takes the port or falls.
+      const spent = spendOrder(state, action.player);
+      const next: GameState = {
+        ...spent,
+        board: consumed,
+        aiInvaded: action.player === 'ai' ? true : spent.aiInvaded,
+      };
+      if (rollBeatsGarrison(roll, g)) {
+        // Capture: the port flips to the attacker and the defender's staged ships are
+        // captured into the attacker's navy reserve. There is no other way for a navy
+        // to grow — no ship-recruitment action exists — so conquest is how fleets are won.
+        // No winner check runs: ports are neither buildings nor victory points, so a
+        // capture cannot wipe anyone out or score the realm.
+        const board = consumed.map((t) =>
+          coordKey(t.coord) === action.tileKey ? { ...t, port: action.player, ships: 0 } : t,
+        );
+        const victim: PlayerId = you ? 'ai' : 'human';
+        const players = {
+          ...spent.players,
+          [action.player]: { ...spent.players[action.player], ships: spent.players[action.player].ships + g },
+        };
+        const locked = !canTraverseSea({ ...spent, players, board }, victim);
+        return {
+          ...next,
+          players,
+          board,
+          message: locked
+            ? you
+              ? `Your ships take the AI's port — its last. ${seaClosedNote(victim)} (${roll} vs garrison ${g})`
+              : `The AI's ships take your port — your last. ${seaClosedNote(victim)} (${roll} vs garrison ${g})`
+            : you
+              ? `Your ships take the port! (${roll} vs garrison ${g})`
+              : `The AI's ships take your port. (${roll} vs garrison ${g})`,
+          log: pushLog(state, action.player, `navally invaded ${action.tileKey} (${roll} vs ${g}) — captured`),
+        };
+      }
+      return {
+        ...next,
+        message: you
+          ? `Your ship falls against the port garrison. (${roll} vs ${g})`
+          : `The AI loses a ship against your port garrison. (${roll} vs ${g})`,
+        log: pushLog(state, action.player, `navally invaded ${action.tileKey} (${roll} vs ${g}) — repelled`),
       };
     }
 
@@ -665,16 +774,51 @@ export function reduce(state: GameState, action: GameAction): GameState {
 
     case 'ONSLAUGHT': {
       if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
-      // Requires staging: three of your units must already be deployed on tiles adjacent
-      // to the target. All three are spent razing the building.
-      if (!attackableTargets(state, action.player, 3).includes(action.tileKey)) return state;
+      // Requires staging, in two flavours that share this action:
+      // — building raze (unchanged): three deployed units on tiles adjacent to an enemy building;
+      // — port raze (the naval extension): three staged strengths in total — deployed
+      //   units and ships combined — on tiles adjacent to an enemy port. A tile holding
+      //   both takes the building path when that is legal, so every pre-existing raze
+      //   behaves exactly as it did.
+      const razesBuilding = attackableTargets(state, action.player, 3).includes(action.tileKey);
+      const razesPort = !razesBuilding && portRazeTargets(state, action.player).includes(action.tileKey);
+      if (!razesBuilding && !razesPort) return state;
       if (!hasOrder(state, action.player)) return noOrders(state);
+      const you = action.player === 'human';
+
+      if (razesPort) {
+        // Port raze: the wharf is destroyed and its ships scattered. Ports are neither
+        // buildings nor victory points, so no winner check runs here — but the
+        // lose-the-sea consequence surfaces whenever this was the victim's last port.
+        const consumed = consumeStaged(state.board, action.player, action.tileKey, 3)!;
+        const board = consumed.map((t) =>
+          coordKey(t.coord) === action.tileKey ? { ...t, port: null, ships: 0 } : t,
+        );
+        const victim: PlayerId = you ? 'ai' : 'human';
+        const locked = !canTraverseSea({ ...state, board }, victim);
+        return spendOrder(
+          {
+            ...state,
+            board,
+            message: locked
+              ? you
+                ? `Your vanguard razes the AI's port — its last. ${seaClosedNote(victim)}`
+                : `The AI's vanguard razes your port — your last. ${seaClosedNote(victim)}`
+              : you
+                ? `Your vanguard razes the AI's port.`
+                : `The AI's vanguard razes your port.`,
+            log: pushLog(state, action.player, `razed the port at ${action.tileKey} (3 staged)`),
+          },
+          action.player,
+        );
+      }
+
+      // Building raze — the existing path, unchanged.
       const staged = consumeDeployed(state.board, action.player, action.tileKey, 3)!;
       const tile = state.board.find((t) => coordKey(t.coord) === action.tileKey)!;
       const board = staged.map((t) =>
         coordKey(t.coord) === action.tileKey ? { ...t, building: null, deployed: 0 } : t,
       );
-      const you = action.player === 'human';
       // Razing the opponent's last settlement ends the match — this case used to go unchecked.
       const winner = checkWinner({ ...state, board });
       return spendOrder(

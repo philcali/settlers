@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { createGame, reduce } from './game';
 import { aiDecide } from './ai';
-import { attackableTargets, buildTargets, deployTargets, pirateTargets, robberTargets } from './rules';
+import { attackableTargets, buildTargets, deployTargets, navalInvadeTargets, pirateTargets, portRazeTargets, robberTargets } from './rules';
 import type { BuildingType, Resource, TradeOffer, WarMode } from './types';
 import { coordKey } from './types';
 import type { Side } from './trade';
@@ -129,6 +129,7 @@ export default function App() {
     if (warMode && state.phase === 'playing' && state.currentPlayer === 'human') {
       if (warMode === 'invade') dispatch({ type: 'INVADE', player: 'human', tileKey: key, seed: randomSeed() });
       else if (warMode === 'deploy') dispatch({ type: 'DEPLOY', player: 'human', tileKey: key });
+      else if (warMode === 'naval-invade') dispatch({ type: 'NAVAL_INVADE', player: 'human', tileKey: key, seed: randomSeed() });
       else dispatch({ type: 'ONSLAUGHT', player: 'human', tileKey: key });
       setWarMode(null);
       return;
@@ -156,7 +157,8 @@ export default function App() {
   const WAR_MESSAGES: Record<WarMode, string> = {
     invade: 'Invade mode — tap a glowing enemy tile to commit a staged unit.',
     deploy: 'Deploy mode — tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2).',
-    onslaught: 'Onslaught mode — tap a glowing enemy building to raze it (3 staged units).',
+    'naval-invade': 'Naval invade — tap a glowing enemy port to commit a staged ship (1d6 must strictly beat its garrison).',
+    onslaught: 'Onslaught mode — tap a glowing enemy building or port to raze it (3 staged strengths).',
   };
 
   const handleWarMode = (mode: WarMode | null) => {
@@ -183,9 +185,11 @@ export default function App() {
     ? [...(robberActive ? robberTargets(state, 'human') : []), ...(pirateActive ? pirateTargets(state) : [])]
     : warActive && warMode === 'invade'
       ? attackableTargets(state, 'human', 1)
-      : warActive && warMode === 'onslaught'
-        ? attackableTargets(state, 'human', 3)
-        : warActive && warMode === 'deploy'
+      : warActive && warMode === 'naval-invade'
+        ? navalInvadeTargets(state, 'human')
+        : warActive && warMode === 'onslaught'
+          ? [...new Set([...attackableTargets(state, 'human', 3), ...portRazeTargets(state, 'human')])]
+          : warActive && warMode === 'deploy'
           ? deployTargets(state, 'human')
           : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
             ? buildTargets(state, 'human', buildMode)

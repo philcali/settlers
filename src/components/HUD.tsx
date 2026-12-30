@@ -193,6 +193,13 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: 
                 outright — no roll, no mercy.
               </p>
               <p>
+                <b>Navy:</b> stage ships at your ports (Deploy), then <b>Naval</b>-invade an adjacent enemy port:
+                the same 1d6 must <b>strictly beat</b> its garrison — the ships staged there — or the ship falls;
+                win and the port, and its whole navy, are yours. Onslaught also razes ports: three staged strengths
+                (units + ships combined) destroy a wharf outright. A player with no ports cannot take to the sea at
+                all — the lose-the-sea rule, the naval mirror of the wipe-out loss.
+              </p>
+              <p>
                 <b>Trade:</b> the Market swaps any {BANK_RATE} resources for 1 of your choice. You can also negotiate with
                 the AI — it weighs your offer against its building plans, sells what it sits on in surplus, guards
                 what it is short on, and sometimes counter-offers. Its own offers leak its plans: whatever it dangles
