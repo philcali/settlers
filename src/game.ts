@@ -21,9 +21,12 @@ import {
   canBuildPort,
   canUpgrade,
   checkWinner,
+  depredationSteal,
   garrisonOf,
   isAdjacent,
   moveBandit,
+  movePirate,
+  pirateTargets,
   portGarrisonOf,
   robberSteal,
   robberTargets,
@@ -76,6 +79,7 @@ export function createGame(seed: number, variant: BoardVariant = 'classic'): Gam
     reveal: null,
     aiPlayedCard: false,
     robberPending: null,
+    piratePending: null,
     pendingOffer: null,
     aiOfferedTrade: false,
     aiInvaded: false,
@@ -275,6 +279,22 @@ export function reduce(state: GameState, action: GameAction): GameState {
       };
     }
 
+    case 'MOVE_PIRATE': {
+      // The naval mirror of MOVE_BANDIT, on exactly the same beats: a 7 raises
+      // piratePending, the roller chooses among the sea tiles, and the flag
+      // clears. Free, like the bandit move — the 7 already cost the roll.
+      if (state.phase !== 'playing' || state.piratePending !== action.player) return state;
+      if (!pirateTargets(state).includes(action.tileKey)) return state;
+      const next = movePirate(state, action.tileKey);
+      const who = action.player === 'human' ? 'You' : 'AI';
+      return {
+        ...next,
+        piratePending: null,
+        message: `${who} moved the pirate onto open water.`,
+        log: pushLog(state, action.player, `moved the pirate to ${action.tileKey}`),
+      };
+    }
+
     case 'SET_TURN_PHASE':
       return { ...state, turnPhase: action.phase };
 
@@ -282,10 +302,15 @@ export function reduce(state: GameState, action: GameAction): GameState {
       if (state.phase !== 'playing') return state;
       let base = state;
       // The bandit must be placed before the turn can pass; as a last resort drop it on
-      // its first legal tile so a turn can never get stuck.
+      // its first legal tile so a turn can never get stuck. The pirate gets the same
+      // treatment — its legal tiles are the sea, and there is always at least one.
       if (state.robberPending !== null) {
         const keys = robberTargets(state, state.robberPending);
         if (keys.length > 0) base = moveBandit(base, keys[0]!);
+      }
+      if (base.piratePending !== null) {
+        const keys = pirateTargets(base);
+        if (keys.length > 0) base = movePirate(base, keys[0]!);
       }
       const next: PlayerId = base.currentPlayer === 'human' ? 'ai' : 'human';
       const drawn = draw(base.deck, 1, mulberry32(action.seed));
@@ -297,6 +322,7 @@ export function reduce(state: GameState, action: GameAction): GameState {
         dice: { value: null, individual: null },
         deck: drawn.deck,
         robberPending: null,
+        piratePending: null,
         aiPlayedCard: false,
         aiOfferedTrade: false,
         aiInvaded: false,
@@ -335,21 +361,40 @@ export function reduce(state: GameState, action: GameAction): GameState {
       const { value, individual, seed } = action;
 
       if (value === 7) {
-        const { next, stole } = robberSteal(state, state.currentPlayer, mulberry32(seed));
+        const rng = mulberry32(seed);
+        const robbed = robberSteal(state, state.currentPlayer, rng);
+        // Depredation: the 7-roll is the trigger that stands in for a traverser
+        // passing a pirate-occupied lane (the real hook point lands with sea
+        // traversal in milestone 4/5 — see `depredationSteal` in rules.ts).
+        // Each player the predicate catches loses exactly 1 resource, if the
+        // pirates are roaming lanes beside their coast and they hold ≥2 in total.
+        let depredated = robbed.next;
+        const plundered: string[] = [];
+        for (const pid of ['human', 'ai'] as const) {
+          const r = depredationSteal(depredated, pid, rng);
+          depredated = r.next;
+          if (r.stole) plundered.push(`1 ${r.stole} from ${pid === 'human' ? 'you' : 'the AI'}`);
+        }
         const youRoll = state.currentPlayer === 'human';
-        const stealMsg = stole
-          ? `${youRoll ? 'You' : 'The AI'} stole 1 ${stole} from ${youRoll ? 'the AI' : 'you'}.`
+        const stealMsg = robbed.stole
+          ? `${youRoll ? 'You' : 'The AI'} stole 1 ${robbed.stole} from ${youRoll ? 'the AI' : 'you'}.`
           : 'There was too little to steal.';
+        const depMsg = plundered.length > 0 ? ` Pirates took ${plundered.join(' and ')}.` : '';
         const message = youRoll
-          ? `Rolled 7 — ${stealMsg} Tap a glowing tile to move the bandit.`
-          : `Rolled 7 — ${stealMsg} The AI is moving the bandit…`;
+          ? `Rolled 7 — ${stealMsg}${depMsg} Tap glowing tiles to move the bandit and the pirates.`
+          : `Rolled 7 — ${stealMsg}${depMsg} The AI is moving the bandit and the pirates…`;
         return {
-          ...next,
+          ...depredated,
           dice: { value, individual },
           turnPhase: 'build',
           robberPending: state.currentPlayer,
+          piratePending: state.currentPlayer,
           message,
-          log: pushLog(state, state.currentPlayer, `rolled 7${stole ? `, stole ${stole}` : ''}`),
+          log: pushLog(
+            state,
+            state.currentPlayer,
+            `rolled 7${robbed.stole ? `, stole ${robbed.stole}` : ''}${plundered.length ? `, depredated (${plundered.length})` : ''}`,
+          ),
         };
       }
 

@@ -41,6 +41,17 @@ export interface Tile {
   numberToken: number | null;
   building: Building | null;
   hasBandit: boolean;
+  /**
+   * The pirate flag — the naval analog of `hasBandit`, kept as its own field
+   * rather than reused: the bandit is land-only (`robberTargets` never proposes
+   * a sea tile) and the pirate is sea-only (`pirateTargets`), so sharing one
+   * flag would force every reader to disambiguate by province. Exactly one
+   * pirate exists on the board at a time — `movePirate` clears every other
+   * tile. It sits on a sea tile, blocks traversal there (once sea traversal
+   * lands), and its presence beside a portless player's coast is what makes
+   * depredation fire (see `depredationSteal` in rules.ts).
+   */
+  hasPirates: boolean;
   /** Units of the owner's army stationed here (max 2). Each adds +1 to the garrison. */
   deployed: number;
   /**
@@ -147,6 +158,13 @@ export interface GameState {
   aiPlayedCard: boolean;
   /** Who still has to place the bandit after rolling a 7 (null when nobody does). */
   robberPending: PlayerId | null;
+  /**
+   * Who still has to place the pirate after rolling a 7 — the naval mirror of
+   * `robberPending`, set and cleared on exactly the same beats: the 7 raises
+   * both, MOVE_BANDIT/MOVE_PIRATE clear theirs, and ADVANCE_TURN auto-places
+   * any pending piece as a last resort so a turn can never get stuck.
+   */
+  piratePending: PlayerId | null;
   /** The AI's latest offer awaiting the human's answer (null when none is pending). */
   pendingOffer: TradeOffer | null;
   /** Set when the AI has already proposed a trade this turn (AI proposes at most one). */
@@ -181,6 +199,8 @@ export type GameAction =
   | { type: 'ROLL_DICE'; value: number; individual: [number, number]; seed: number }
   /** Places the bandit (after a 7) onto one of the roller's legal tiles. */
   | { type: 'MOVE_BANDIT'; player: PlayerId; tileKey: string }
+  /** Places the pirate (after a 7) onto one of the sea tiles — the naval mirror of MOVE_BANDIT. */
+  | { type: 'MOVE_PIRATE'; player: PlayerId; tileKey: string }
   /** Bank trade: hand over exactly BANK_RATE resources, receive one of any kind. */
   | { type: 'BANK_TRADE'; player: PlayerId; give: Partial<Record<Resource, number>>; receive: Resource }
   /** Propose a trade. player='human' → the AI answers at once; player='ai' → the offer waits for the human. */
@@ -248,7 +268,7 @@ export const VICTORY_POINTS = 10;
  * Orders a player may spend on their turn. Every meaningful action — build, upgrade,
  * play a card, recruit, deploy, invade, raze, and any trade — costs exactly one, so
  * the budget forces a choice between expanding, warring, and haggling. Rolling, moving
- * the bandit after a 7, answering an AI offer, and ending the turn are free.
+ * the bandit or the pirate after a 7, answering an AI offer, and ending the turn are free.
  */
 export const ORDERS_PER_TURN = 3;
 

@@ -20,6 +20,7 @@ const mkTile = (
   numberToken: token,
   building: owner ? { type: buildingType, owner } : null,
   hasBandit: bandit,
+  hasPirates: false,
   deployed,
   port: null,
   ships: 0,

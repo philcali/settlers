@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { createGame, reduce } from './game';
 import { aiDecide } from './ai';
-import { attackableTargets, buildTargets, deployTargets, robberTargets } from './rules';
+import { attackableTargets, buildTargets, deployTargets, pirateTargets, robberTargets } from './rules';
 import type { BuildingType, Resource, TradeOffer, WarMode } from './types';
 import { coordKey } from './types';
 import type { Side } from './trade';
@@ -116,6 +116,11 @@ export default function App() {
       dispatch({ type: 'PLACE_BUILDING', player: 'human', tileKey: key });
       return;
     }
+    if (state.phase === 'playing' && state.piratePending === 'human' && pirateTargets(state).includes(key)) {
+      dispatch({ type: 'MOVE_PIRATE', player: 'human', tileKey: key });
+      setBuildMode(null);
+      return;
+    }
     if (state.phase === 'playing' && state.robberPending === 'human') {
       dispatch({ type: 'MOVE_BANDIT', player: 'human', tileKey: key });
       setBuildMode(null);
@@ -171,9 +176,11 @@ export default function App() {
   const handleRespond = (accept: boolean) => dispatch({ type: 'RESPOND_TRADE', player: 'human', accept });
 
   const robberActive = state.phase === 'playing' && state.robberPending === 'human';
+  const pirateActive = state.phase === 'playing' && state.piratePending === 'human';
   const warActive = warMode !== null && state.phase === 'playing' && state.currentPlayer === 'human';
-  const targets = robberActive
-    ? robberTargets(state, 'human')
+  // A 7 raises both pieces: glow the bandit's land targets and the pirate's sea tiles together.
+  const targets = robberActive || pirateActive
+    ? [...(robberActive ? robberTargets(state, 'human') : []), ...(pirateActive ? pirateTargets(state) : [])]
     : warActive && warMode === 'invade'
       ? attackableTargets(state, 'human', 1)
       : warActive && warMode === 'onslaught'

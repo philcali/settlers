@@ -85,6 +85,13 @@ export function HexBoard({ tiles, selectable = false, highlight, targets, onTile
                 <text dominantBaseline="central" textAnchor="middle">✕</text>
               </g>
             )}
+            {tile.hasPirates && (
+              // Sea hexes carry no art, token, or building — the marker sits dead centre.
+              <g className="pirate">
+                <circle r={10} />
+                <text dominantBaseline="central" textAnchor="middle">☠</text>
+              </g>
+            )}
             {tile.building && (
               <g className={`building building--${tile.building.owner}`} transform="translate(0 16)">
                 <image

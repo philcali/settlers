@@ -63,7 +63,7 @@ export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn }: HUDProps) 
   const inPlay = state.phase === 'playing';
   const myTurn = inPlay && state.currentPlayer === 'human';
   const canRoll = myTurn && state.dice.individual === null && !rolling;
-  const canEnd = myTurn && state.dice.individual !== null && state.robberPending === null;
+  const canEnd = myTurn && state.dice.individual !== null && state.robberPending === null && state.piratePending === null;
   return (
     <header className="hud">
       <PlayerPanel state={state} player={state.players.human} />
@@ -161,8 +161,8 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: 
               <p>
                 <b>Orders:</b> you get {ORDERS_PER_TURN} per turn. Building, upgrading, playing any card, recruiting,
                 deploying, invading, razing, and every trade each cost one — so the interesting question each turn is
-                what <i>not</i> to do. Rolling, moving the bandit after a 7, answering an offer, and ending your turn
-                are free. Unspent orders do not carry over.
+                what <i>not</i> to do. Rolling, moving the bandit or the pirate after a 7, answering an offer,
+                and ending your turn are free. Unspent orders do not carry over.
               </p>
               <p>
                 Each turn: roll the dice, then spend your orders. Tiles matching your roll pay their
@@ -175,7 +175,9 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: 
               </p>
               <p>
                 Roll 7: you steal 1 of their resources, then move the bandit onto one of the opponent&apos;s
-                tiles — it blocks that tile until it moves again.
+                tiles — it blocks that tile until it moves again. The same 7 also sets the <b>pirate</b> loose:
+                place it on any sea hex. While you own coastal land but no port, a pirate beside your coast
+                plunders 1 resource from you on every 7 — build a port and the raids stop.
               </p>
               <p>
                 Buildings must touch your existing ones. Farm: {costText('farm')}. Manor (+1★):{' '}

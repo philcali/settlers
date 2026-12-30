@@ -19,6 +19,7 @@ const synthBoard = (): Tile[] => {
     building: null,
     port: null,
     hasBandit: false,
+    hasPirates: false,
     deployed: 0,
     ships: 0,
   });

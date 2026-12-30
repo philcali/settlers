@@ -218,6 +218,7 @@ export function generateBoard(variant: BoardVariant = 'classic', rng: () => numb
     building: null,
     port: null,
     hasBandit: false,
+    hasPirates: false,
     deployed: 0,
     ships: 0,
   }));

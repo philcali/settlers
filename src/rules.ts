@@ -65,6 +65,83 @@ export function moveBandit(state: GameState, tileKey: string): GameState {
   return { ...state, board };
 }
 
+/**
+ * Tile keys a 7-roller may move the pirate to: every sea tile on the board.
+ * Unlike `robberTargets` there is no owner-preference branch — the sea holds no
+ * buildings, so no tile is "the opponent's"; the set is the same for any roller.
+ * The strategic choice is where the pirate sits: beside a portless player's coast
+ * it makes depredation fire, beside one's own it threatens one's own lanes.
+ */
+export function pirateTargets(state: GameState): string[] {
+  return state.board.filter((t) => t.province === 'sea').map((t) => coordKey(t.coord));
+}
+
+/** Move the pirate onto a sea tile (validate the key against pirateTargets first). Exactly one pirate: the old position is cleared, mirroring `moveBandit`. */
+export function movePirate(state: GameState, tileKey: string): GameState {
+  const board = state.board.map((t) => (coordKey(t.coord) === tileKey ? { ...t, hasPirates: true } : { ...t, hasPirates: false }));
+  return { ...state, board };
+}
+
+/**
+ * The depredation predicate: does `player` own coastal land (at least one
+ * building on a tile touching the sea) but zero ports? Ports are the navy's
+ * anchor — without one, the player's sea lanes are unpatrolled and the pirates
+ * roam them. A player with no coastal buildings is inland and safe; a player
+ * with a port has something to lose and is exempt.
+ */
+export function isDepredated(state: GameState, player: PlayerId): boolean {
+  const coastals = state.board.some(
+    (t) => t.building?.owner === player && isCoastalTile(state.board, t),
+  );
+  const ownsPort = state.board.some((t) => t.port === player);
+  return coastals && !ownsPort;
+}
+
+/**
+ * The depredation steal: while the predicate holds for `victim` and a
+ * pirate-occupied sea tile sits beside one of their coastal buildings, the
+ * pirates take exactly 1 resource — a random kind they hold, mirroring the
+ * bandit's `robberSteal` (including its floor: a victim holding fewer than 2
+ * resources in total is never stripped to zero). The stolen resource is simply
+ * gone: unlike the bandit's theft there is no owner on the water to receive it.
+ *
+ * "Traversal" is the milestone-4/5 hook point: today the trigger is the 7-roll
+ * (in ROLL_DICE), which stands in for a traverser passing the pirate-occupied
+ * lane. When sea traversal lands in the reducer, call this from the traversal
+ * action instead — each unopposed pass through a pirate tile risks the steal —
+ * and the predicate stays exactly as it is.
+ */
+export function depredationSteal(
+  state: GameState,
+  victim: PlayerId,
+  rng: () => number,
+): { next: GameState; stole: Resource | null } {
+  if (!isDepredated(state, victim)) return { next: state, stole: null };
+  const victimResources = state.players[victim].resources;
+  const victimTotal = RESOURCES.reduce((n, r) => n + victimResources[r], 0);
+  if (victimTotal < 2) return { next: state, stole: null };
+
+  // The pirates must actually be roaming the victim's lanes: a pirate-occupied
+  // sea tile adjacent to one of the victim's coastal buildings.
+  const roaming = state.board.some(
+    (p) =>
+      p.province === 'sea' &&
+      p.hasPirates &&
+      state.board.some(
+        (t) => t.building?.owner === victim && isCoastalTile(state.board, t) && isAdjacent(p.coord, t.coord),
+      ),
+  );
+  if (!roaming) return { next: state, stole: null };
+
+  const held = RESOURCES.filter((r) => victimResources[r] > 0);
+  const stole = held[Math.floor(rng() * held.length)]!;
+  const players = {
+    ...state.players,
+    [victim]: { ...state.players[victim], resources: { ...victimResources, [stole]: victimResources[stole] - 1 } },
+  };
+  return { next: { ...state, players }, stole };
+}
+
 export function canAfford(player: PlayerState, building: BuildingType): boolean {
   const cost = BUILDING_COSTS[building];
   return (Object.entries(cost) as [Resource, number][]).every(([res, n]) => player.resources[res] >= n);
