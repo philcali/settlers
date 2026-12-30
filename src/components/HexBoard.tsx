@@ -115,6 +115,18 @@ export function HexBoard({ tiles, selectable = false, highlight, targets, onTile
                 </text>
               </g>
             )}
+            {tile.port && (
+              // Port marker: an anchor badge in the bottom-left corner, mirroring the
+              // garrison badge's bottom-right spot, tinted by the port's owner. Placeholder
+              // art — real dock sprites are a separate bead.
+              <g
+                className={`port port--${tile.port}`}
+                transform={`translate(${-(Math.sqrt(3) / 2) * HEX_SIZE + 16} ${HEX_SIZE - 20})`}
+              >
+                <circle r={10} />
+                <text dominantBaseline="central" textAnchor="middle">⚓</text>
+              </g>
+            )}
           </g>
         );
       })}

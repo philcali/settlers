@@ -10,7 +10,7 @@ import type {
   Tile,
   TradeOffer,
 } from './types';
-import { BUILDING_COSTS, ORDERS_PER_TURN, PORT_COST, RECRUIT_COST, RESOURCES, BANK_RATE, coordKey, keyToCoord } from './types';
+import { BUILDING_COSTS, ORDERS_PER_TURN, PORT_COST, RECRUIT_COST, SHIP_COST, RESOURCES, BANK_RATE, coordKey, keyToCoord } from './types';
 import { generateBoard } from './board';
 import { draw, newDeck } from './deck';
 import { mulberry32 } from './rng';
@@ -594,6 +594,32 @@ export function reduce(state: GameState, action: GameAction): GameState {
     case 'RECRUIT': {
       if (state.phase !== 'playing' || state.currentPlayer !== action.player) return state;
       const p = state.players[action.player];
+      if (action.ship) {
+        // The naval mirror of the land path below: SHIP_COST per ship, and a
+        // wharf is the prerequisite — a player with no ports cannot raise a
+        // navy at all (the lose-the-sea rule, enforced at the recruitment
+        // gate). No per-turn cap here: the order budget (3 per turn) already
+        // paces growth, and the per-port cap of 2 paced staging.
+        if (!canPay(p, SHIP_COST)) return state;
+        const ports = state.board.filter((t) => t.port === action.player).length;
+        if (ports === 0) return state;
+        if (!hasOrder(state, action.player)) return noOrders(state);
+        const resources = { ...p.resources };
+        for (const [res, n] of Object.entries(SHIP_COST) as [Resource, number][]) resources[res] -= n;
+        const who = action.player === 'human' ? 'You' : 'The AI';
+        return spendOrder(
+          {
+            ...state,
+            players: {
+              ...state.players,
+              [action.player]: { ...p, resources, ships: p.ships + 1 },
+            },
+            message: `${who} commission${action.player === 'human' ? '' : 's'} a ship — ${fmtSide(SHIP_COST)} paid.`,
+            log: pushLog(state, action.player, 'commissioned a ship'),
+          },
+          action.player,
+        );
+      }
       if (!canPay(p, RECRUIT_COST)) return state;
       // One unit per owned building per turn, so armies grow at the pace of expansion.
       const owned = state.board.filter((t) => t.building?.owner === action.player).length;

@@ -1,6 +1,6 @@
 import type { BuildingType, Card, GameAction, GameState, PlayerId, Resource, TradeOffer } from './types';
-import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, RESOURCES, coordKey } from './types';
-import { PRODUCTION, attackableTargets, buildTargets, deployTargets, garrisonOf, invadeTargets, isAdjacent, robberTargets } from './rules';
+import { BUILDING_COSTS, BUILDING_POINTS, RECRUIT_COST, SHIP_COST, RESOURCES, coordKey } from './types';
+import { PRODUCTION, attackableTargets, buildTargets, canBuildPort, deployTargets, garrisonOf, invadeTargets, isAdjacent, isDepredated, navalDeployTargets, navalInvadeTargets, portGarrisonOf, portRazeTargets, robberTargets } from './rules';
 import { canPay, fmtSide, sanitizeSide } from './trade';
 
 /** Number of two-dice combinations that hit each token (6/8 best, 2/12 worst). */
@@ -146,6 +146,125 @@ export function aiWantsDeploy(state: GameState): string | null {
   })[0]!;
 }
 
+// --- Seafaring ---
+//
+// The sea theater, decided with the same token-aware calculus as the land one and
+// scaled to water: ports are infrastructure (they queue behind the building chain
+// in `aiDecide`, so victory points come first), ships are raised against a wharf,
+// and every naval action mirrors its land counterpart — NAVAL_INVADE for INVADE,
+// the port raze for the building raze, staging for forward deployment.
+
+/** How many ports `player` owns — the wharf count that gates the navy. */
+const portCountOf = (state: GameState, player: PlayerId): number =>
+  state.board.filter((t) => t.port === player).length;
+
+/** `player`'s total navy: reserve ships plus every ship staged at their ports. */
+const navySizeOf = (state: GameState, player: PlayerId): number =>
+  state.players[player].ships + state.board.reduce((n, t) => n + (t.port === player ? t.ships : 0), 0);
+
+/**
+ * Port plan: the best coastal tile the AI could build a port on right now — null
+ * when it cannot pay PORT_COST, no portless coastal tile remains, or the AI has
+ * no reason to want a port. A port is infrastructure, not victory points: the AI
+ * only spends the order when it has a strategic reason — it is depredated (coastal
+ * buildings, no port: the pirates are bleeding it), or it already owns a port and
+ * wants to expand its navy (more wharves = more ships). Token-aware targeting:
+ * among the legal tiles it picks the best number, so a wharf goes up on the most
+ * productive stretch of coast.
+ */
+export function aiWantsPort(state: GameState): string | null {
+  // Strategic reason to want a port: depredation (stop the bleed) or navy
+  // expansion (already has a wharf, wants more). An AI with no coastal
+  // holdings and no ports has no reason to build one — it is inland.
+  const depredated = isDepredated(state, 'ai');
+  const hasPort = state.board.some((t) => t.port === 'ai');
+  if (!depredated && !hasPort) return null;
+  const targets = state.board
+    .filter((t) => canBuildPort(state, 'ai', coordKey(t.coord)))
+    .map((t) => coordKey(t.coord));
+  if (targets.length === 0) return null;
+  return bestTile(state, targets);
+}
+
+/**
+ * The naval mirror of `aiWantsRecruit`: commission a ship when the purse allows
+ * SHIP_COST, the AI owns at least one port (no wharf, no fleet — the gate the
+ * reducer enforces), and its total navy (reserve + staged) is still small.
+ * The cap is a flat four, the naval counterpart of the land army's flat six:
+ * a bounded standing navy, so sea spending never crowds out the victory-point
+ * race — the AI feels the same 3-order squeeze the human does.
+ */
+export function aiWantsShip(state: GameState): boolean {
+  const p = state.players.ai;
+  if (!canPay(p, SHIP_COST)) return false;
+  if (portCountOf(state, 'ai') === 0) return false;
+  return navySizeOf(state, 'ai') < 4;
+}
+
+/**
+ * Naval invasion plan — the mirror of `aiInvasionTarget`: commit a staged ship
+ * against an adjacent enemy port, at most once per turn (the `aiInvaded` flag is
+ * shared with the land invasion). A port's garrison is its staged ships (0–2), so
+ * every legal target is beatable with odds ≥ 2/3 — no garrison filter is needed,
+ * unlike the land plan. Among the targets prefer the richest navy prize (the
+ * highest garrison: a capture takes the defender's staged ships into the
+ * attacker's reserve), ties broken by board order.
+ */
+export function aiNavalInvasionTarget(state: GameState): string | null {
+  if (state.aiInvaded) return null;
+  const targets = navalInvadeTargets(state, 'ai');
+  if (targets.length === 0) return null;
+  return [...targets].sort((a, b) => {
+    const ta = state.board.find((t) => coordKey(t.coord) === a)!;
+    const tb = state.board.find((t) => coordKey(t.coord) === b)!;
+    return portGarrisonOf(tb) - portGarrisonOf(ta); // richest first; stable for ties
+  })[0]!;
+}
+
+/**
+ * Port raze plan — the naval extension of `aiWantsOnslaught`: with three combined
+ * staged strengths (units + ships) beside an enemy port, ONSLAUGHT destroys the
+ * wharf outright — no roll, no mercy. Highest garrison first: a raze scatters the
+ * defender's navy, so the bigger it is, the more the AI denies. Ties by board order.
+ */
+export function aiWantsPortRaze(state: GameState): string | null {
+  const targets = portRazeTargets(state, 'ai');
+  if (targets.length === 0) return null;
+  return [...targets].sort((a, b) => {
+    const ta = state.board.find((t) => coordKey(t.coord) === a)!;
+    const tb = state.board.find((t) => coordKey(t.coord) === b)!;
+    return portGarrisonOf(tb) - portGarrisonOf(ta); // richest first; stable for ties
+  })[0]!;
+}
+
+/**
+ * Forward deployment, naval mirror: with ships in reserve and no profitable naval
+ * invasion on the table, stage them at the AI's own ports — the same "deploy now,
+ * invade next" policy `aiWantsDeploy` runs on land. Ports beside an enemy port rank
+ * first (staging there is what makes a crossing possible); among equals, the
+ * emptiest berth first, then board order.
+ */
+export function aiWantsShipDeploy(state: GameState): string | null {
+  const p = state.players.ai;
+  if (p.ships < 1) return null;
+  if (aiNavalInvasionTarget(state) !== null) return null;
+  const candidates = navalDeployTargets(state, 'ai');
+  if (candidates.length === 0) return null;
+  const enemyPorts = state.board.filter((t) => t.port !== null && t.port !== 'ai');
+  const besideEnemy = (key: string): boolean => {
+    const t = state.board.find((x) => coordKey(x.coord) === key)!;
+    return enemyPorts.some((e) => isAdjacent(e.coord, t.coord));
+  };
+  return [...candidates].sort((a, b) => {
+    const ta = state.board.find((t) => coordKey(t.coord) === a)!;
+    const tb = state.board.find((t) => coordKey(t.coord) === b)!;
+    const ba = besideEnemy(a) ? 0 : 1;
+    const bb = besideEnemy(b) ? 0 : 1;
+    if (ba !== bb) return ba - bb; // invasion staging grounds first
+    return ta.ships - tb.ships; // emptiest berth first
+  })[0]!;
+}
+
 /**
  * Decide the AI's next action for the current state (one action per decision, so each
  * step is visible and paced by the caller). Returns null when the AI should wait.
@@ -179,16 +298,34 @@ export function aiDecide(state: GameState): GameAction | null {
     const farm = buildTargets(state, 'ai', 'farm');
     if (farm.length > 0) return { type: 'BUILD', player: 'ai', tileKey: bestTile(state, farm), building: 'farm' };
 
+    // Sea infrastructure queues behind the building chain: victory points first,
+    // wharves when there is nothing else to buy. This is also the AI's depredation
+    // valve — a portless coastal AI stops the pirate bleed the moment its chain runs dry.
+    const port = aiWantsPort(state);
+    if (port) return { type: 'BUILD_PORT', player: 'ai', tileKey: port };
+
     // Raise troops, then invade — both before trading, since war beats haggling.
+    // The navy gets its own slot ahead of the land recruit: the ship cap (a flat
+    // four, mirroring the army's flat six) is the stricter of the two growth caps,
+    // so when both are wanted the AI funds the fleet first and the land reserve
+    // takes what is left — the same squeeze the human feels, expressed as a
+    // priority instead of a budget fight.
+    if (aiWantsShip(state)) return { type: 'RECRUIT', player: 'ai', ship: true };
     if (aiWantsRecruit(state)) return { type: 'RECRUIT', player: 'ai' };
     const invade = aiInvasionTarget(state);
     if (invade) return { type: 'INVADE', player: 'ai', tileKey: invade, seed: 0 };
+    const naval = aiNavalInvasionTarget(state);
+    if (naval) return { type: 'NAVAL_INVADE', player: 'ai', tileKey: naval, seed: 0 };
 
     // Overwhelm an entrenched target, or forward-deploy when war stalls.
     const raze = aiWantsOnslaught(state);
     if (raze) return { type: 'ONSLAUGHT', player: 'ai', tileKey: raze };
+    const razePort = aiWantsPortRaze(state);
+    if (razePort) return { type: 'ONSLAUGHT', player: 'ai', tileKey: razePort };
     const dep = aiWantsDeploy(state);
     if (dep) return { type: 'DEPLOY', player: 'ai', tileKey: dep };
+    const shipDep = aiWantsShipDeploy(state);
+    if (shipDep) return { type: 'DEPLOY', player: 'ai', tileKey: shipDep, ship: true };
 
     // Dangle a trade: sell what it sits on in surplus, ask for what it lacks (at most once per turn).
     const proposal = aiTradeProposal(state);

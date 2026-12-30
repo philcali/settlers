@@ -96,7 +96,7 @@ export interface PlayerState {
    * Model choice — a separate typed counter, not one pooled count with a type flag:
    * the reserve here is a flat number per unit kind, and ships differ from land units
    * in every rule that touches them (where they deploy — ports, not buildings; the
-   * per-tile cap; future recruitment costs). Keeping `ships` beside `units` mirrors
+   * per-tile cap; their recruitment cost, SHIP_COST). Keeping `ships` beside `units` mirrors
    * the existing shape, keeps every `units` call site untouched, and makes the two
    * pools impossible to confuse at a glance. A single pooled count with a flag would
    * force every reader to disambiguate for no gameplay gain.
@@ -179,8 +179,8 @@ export interface GameState {
 
 // --- Actions ---
 
-/** Targeting mode for war actions: pick a glowing tile, then commit INVADE / DEPLOY / ONSLAUGHT / NAVAL_INVADE. */
-export type WarMode = 'invade' | 'deploy' | 'onslaught' | 'naval-invade';
+/** Targeting mode for order-spending actions: pick a glowing tile, then commit INVADE / DEPLOY / ONSLAUGHT / NAVAL_INVADE / BUILD_PORT / ship staging. The sea modes reuse the land mechanism — glow the legal tiles, tap one. */
+export type WarMode = 'invade' | 'deploy' | 'onslaught' | 'naval-invade' | 'build-port' | 'stage-ship';
 
 export type GameAction =
   | { type: 'NEW_GAME'; seed: number; variant?: BoardVariant }
@@ -207,8 +207,12 @@ export type GameAction =
   | { type: 'PROPOSE_TRADE'; player: PlayerId; offer: TradeOffer }
   /** The human answers the AI's pending offer. */
   | { type: 'RESPOND_TRADE'; player: PlayerId; accept: boolean }
-  /** Raise one unit at the cost of RECRUIT_COST (capped at one per owned building per turn). */
-  | { type: 'RECRUIT'; player: PlayerId }
+  /**
+   * Raise one unit at the cost of RECRUIT_COST (capped at one per owned
+   * building per turn). With `ship: true`, commissions one ship at SHIP_COST
+   * instead — the naval mirror, gated on the player owning at least one port.
+   */
+  | { type: 'RECRUIT'; player: PlayerId; ship?: boolean }
   /**
    * Forward-deploy: teleport one reserve unit onto one of the player's own buildings
    * (max 2 stationed per tile). With `ship: true`, stages one reserve ship at the
@@ -258,6 +262,15 @@ export const BUILDING_POINTS: Record<BuildingType, number> = {
 
 /** Cost of raising a single unit (arms + armor). */
 export const RECRUIT_COST: Partial<Record<Resource, number>> = { ore: 1, wood: 1 };
+
+/**
+ * Cost of commissioning a single ship — the naval mirror of RECRUIT_COST, at
+ * parity with it: one order, same price, but raised against the navy pool
+ * instead of the land one. Unlike a unit, a ship needs a wharf to be raised at
+ * all: the reducer gates ship recruitment on the player owning at least one
+ * port, so the navy grows from the coast outward — no port, no fleet.
+ */
+export const SHIP_COST: Partial<Record<Resource, number>> = { wood: 1, ore: 1 };
 
 /**
  * Cost of a port. Deliberately independent of the BUILDING_COSTS chain: ports are

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { BoardVariant, BuildingType, GameState, PlayerState, Resource } from '../types';
 import { VARIANTS } from '../board';
 import { BANK_RATE, BUILDING_COSTS, ORDERS_PER_TURN, RESOURCE_ART, VICTORY_POINTS } from '../types';
-import { PRODUCTION, victoryPoints } from '../rules';
+import { PRODUCTION, isDepredated, victoryPoints } from '../rules';
 import { Avatar } from './Avatar';
 import { Dice } from './Dice';
 
@@ -35,6 +35,17 @@ function PlayerPanel({ state, player }: { state: GameState; player: PlayerState 
         <span className="hud__stat" title="units deployed on your tiles (+1 garrison each)">
           🛡<b>{state.board.reduce((n, t) => n + (t.building?.owner === player.id ? t.deployed : 0), 0)}</b>
         </span>
+        <span className="hud__stat" title="navy reserve — commissioned, not yet staged at your ports">
+          ⚓<b>{player.ships}</b>
+        </span>
+        {isDepredated(state, player.id) && (
+          <span
+            className="hud__stat hud__stat--pirate"
+            title="You hold coastal land but no port: the pirates roam your lanes and take 1 resource on every 7. Build a port to end the raids."
+          >
+            ☠
+          </span>
+        )}
         <span className="hud__stat hud__vp" title="victory points (need 10)">
           ★<b>{vp}</b>
         </span>
@@ -75,7 +86,7 @@ export function HUD({ state, rolling, onNewGame, onRoll, onEndTurn }: HUDProps) 
         {inPlay && (
           <div
             className={`hud__orders${state.ordersLeft.human === 0 ? ' hud__orders--spent' : ''}`}
-            title={`${ORDERS_PER_TURN} orders per turn — build, upgrade, play a card, recruit, deploy, invade, raze, and trade each cost one. Rolling and ending your turn are free.`}
+            title={`${ORDERS_PER_TURN} orders per turn — build, upgrade, build a port, play a card, recruit, deploy, invade, raze, and trade each cost one. Rolling and ending your turn are free.`}
           >
             <span className="hud__orders-pips">
               {'●'.repeat(state.ordersLeft.human)}
@@ -159,10 +170,10 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: 
           {howto && (
             <div className="hud__menu__help">
               <p>
-                <b>Orders:</b> you get {ORDERS_PER_TURN} per turn. Building, upgrading, playing any card, recruiting,
-                deploying, invading, razing, and every trade each cost one — so the interesting question each turn is
-                what <i>not</i> to do. Rolling, moving the bandit or the pirate after a 7, answering an offer,
-                and ending your turn are free. Unspent orders do not carry over.
+                <b>Orders:</b> you get {ORDERS_PER_TURN} per turn. Building, upgrading, building a port, playing any
+                card, recruiting units or ships, deploying, invading, razing, and every trade each cost one — so the
+                interesting question each turn is what <i>not</i> to do. Rolling, moving the bandit or the pirate after
+                a 7, answering an offer, and ending your turn are free. Unspent orders do not carry over.
               </p>
               <p>
                 Each turn: roll the dice, then spend your orders. Tiles matching your roll pay their
@@ -193,11 +204,13 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: 
                 outright — no roll, no mercy.
               </p>
               <p>
-                <b>Navy:</b> stage ships at your ports (Deploy), then <b>Naval</b>-invade an adjacent enemy port:
-                the same 1d6 must <b>strictly beat</b> its garrison — the ships staged there — or the ship falls;
-                win and the port, and its whole navy, are yours. Onslaught also razes ports: three staged strengths
-                (units + ships combined) destroy a wharf outright. A player with no ports cannot take to the sea at
-                all — the lose-the-sea rule, the naval mirror of the wipe-out loss.
+                <b>Navy:</b> build a <b>Port</b> on any coastal tile (1 wood + 1 stone) — no wharf, no fleet:
+                ships are commissioned (1 wood + 1 ore, a unit&apos;s price) only if you own a port, and staged
+                there (max 2 per port) they both guard the wharf and power a <b>Naval</b>-invade of an adjacent
+                enemy port: the same 1d6 must <b>strictly beat</b> its garrison — the ships staged there — or the
+                ship falls; win and the port, and its whole navy, are yours. Onslaught also razes ports: three
+                staged strengths (units + ships combined) destroy a wharf outright. A player with no ports cannot
+                take to the sea at all — the lose-the-sea rule, the naval mirror of the wipe-out loss.
               </p>
               <p>
                 <b>Trade:</b> the Market swaps any {BANK_RATE} resources for 1 of your choice. You can also negotiate with

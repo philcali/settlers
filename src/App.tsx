@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { createGame, reduce } from './game';
 import { aiDecide } from './ai';
-import { attackableTargets, buildTargets, deployTargets, navalInvadeTargets, pirateTargets, portRazeTargets, robberTargets } from './rules';
+import { attackableTargets, buildTargets, canBuildPort, deployTargets, navalDeployTargets, navalInvadeTargets, pirateTargets, portRazeTargets, robberTargets } from './rules';
 import type { BuildingType, Resource, TradeOffer, WarMode } from './types';
 import { coordKey } from './types';
 import type { Side } from './trade';
@@ -61,6 +61,9 @@ export default function App() {
         case 'INVADE':
           dispatch({ type: 'INVADE', player: 'ai', tileKey: decision.tileKey, seed: randomSeed() });
           break;
+        case 'NAVAL_INVADE':
+          dispatch({ type: 'NAVAL_INVADE', player: 'ai', tileKey: decision.tileKey, seed: randomSeed() });
+          break;
         case 'ROLL_DICE': {
           const a = 1 + Math.floor(Math.random() * 6);
           const b = 1 + Math.floor(Math.random() * 6);
@@ -68,7 +71,7 @@ export default function App() {
           break;
         }
         default:
-          dispatch(decision); // BUILD / UPGRADE
+          dispatch(decision); // BUILD / UPGRADE / BUILD_PORT / RECRUIT / ONSLAUGHT / DEPLOY — seedless actions
       }
     }, delay);
     return () => clearTimeout(timer);
@@ -130,6 +133,8 @@ export default function App() {
       if (warMode === 'invade') dispatch({ type: 'INVADE', player: 'human', tileKey: key, seed: randomSeed() });
       else if (warMode === 'deploy') dispatch({ type: 'DEPLOY', player: 'human', tileKey: key });
       else if (warMode === 'naval-invade') dispatch({ type: 'NAVAL_INVADE', player: 'human', tileKey: key, seed: randomSeed() });
+      else if (warMode === 'build-port') dispatch({ type: 'BUILD_PORT', player: 'human', tileKey: key });
+      else if (warMode === 'stage-ship') dispatch({ type: 'DEPLOY', player: 'human', tileKey: key, ship: true });
       else dispatch({ type: 'ONSLAUGHT', player: 'human', tileKey: key });
       setWarMode(null);
       return;
@@ -154,11 +159,15 @@ export default function App() {
 
   const handleRecruit = () => dispatch({ type: 'RECRUIT', player: 'human' });
 
+  const handleCommissionShip = () => dispatch({ type: 'RECRUIT', player: 'human', ship: true });
+
   const WAR_MESSAGES: Record<WarMode, string> = {
     invade: 'Invade mode — tap a glowing enemy tile to commit a staged unit.',
     deploy: 'Deploy mode — tap one of your glowing buildings: 1 reserve unit → +1 garrison (max 2).',
     'naval-invade': 'Naval invade — tap a glowing enemy port to commit a staged ship (1d6 must strictly beat its garrison).',
     onslaught: 'Onslaught mode — tap a glowing enemy building or port to raze it (3 staged strengths).',
+    'build-port': 'Port mode — tap a glowing coastal tile to build a port (1 wood + 1 stone, 1 order).',
+    'stage-ship': 'Stage mode — tap one of your glowing ports: 1 reserve ship → +1 naval garrison (max 2 per port).',
   };
 
   const handleWarMode = (mode: WarMode | null) => {
@@ -189,11 +198,15 @@ export default function App() {
         ? navalInvadeTargets(state, 'human')
         : warActive && warMode === 'onslaught'
           ? [...new Set([...attackableTargets(state, 'human', 3), ...portRazeTargets(state, 'human')])]
-          : warActive && warMode === 'deploy'
-          ? deployTargets(state, 'human')
-          : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
-            ? buildTargets(state, 'human', buildMode)
-            : [];
+          : warActive && warMode === 'build-port'
+            ? state.board.filter((t) => canBuildPort(state, 'human', coordKey(t.coord))).map((t) => coordKey(t.coord))
+            : warActive && warMode === 'stage-ship'
+              ? navalDeployTargets(state, 'human')
+              : warActive && warMode === 'deploy'
+                ? deployTargets(state, 'human')
+                : buildMode && state.phase === 'playing' && state.currentPlayer === 'human'
+                  ? buildTargets(state, 'human', buildMode)
+                  : [];
 
   return (
     <div className="app">
@@ -219,6 +232,7 @@ export default function App() {
           mode={buildMode}
           onMode={handleBuildMode}
           onRecruit={handleRecruit}
+          onCommissionShip={handleCommissionShip}
           warMode={warMode}
           onWarMode={handleWarMode}
           onTrade={() => setTradeOpen(true)}

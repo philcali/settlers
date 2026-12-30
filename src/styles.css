@@ -1091,6 +1091,35 @@ body {
   user-select: none;
 }
 
+/* Port marker: the anchor badge on a coastal tile — the naval counterpart of the
+   garrison badge, tinted by the port's owner (same palette as the buildings). */
+.port circle {
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 2;
+}
+
+.port--human circle {
+  fill: #3d7abf;
+}
+
+.port--ai circle {
+  fill: #bf4d4d;
+}
+
+.port text {
+  font-size: 11px;
+  fill: #fff;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Pirate warning in the player panel: shown while the pirates can depredate
+   the player they sit beside — coastal holdings, no port. */
+.hud__stat--pirate {
+  color: #ff8f8f;
+  cursor: help;
+}
+
 /* --- Responsive: phones --- */
 
 @media (max-width: 760px) {
