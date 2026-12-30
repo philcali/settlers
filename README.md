@@ -12,11 +12,24 @@ Play it: **https://philcali.github.io/settlers/** (or run locally — see below)
 
 ## Features
 
-- **Three board shapes**, chosen when a match starts:
+- **Three board shapes**, chosen when a match starts — all land-only:
   - **Classic** — the 19-tile hex flower: room to manoeuvre on every side
   - **Large** — 37 tiles: more room, but the far side stays quiet for longer
   - **Corridor** — 15 tiles: two rooms joined by a single-file passage. The isthmus
     is the only route between them, so holding it *is* the game
+- **Sea-faring options** *(designed 2026-12-30, not yet built)* — a second picker
+  row underneath the shape selection; sea is an additive layer, never a shape of
+  its own. The land-only shapes carry **no sea at all** — the always-on checkered
+  fringe goes away; water exists only when the player picks a sea mode. Three modes:
+  - **Island** — sea wraps around Classic in a C: land stays one connected mass,
+    the coast rings the outside
+  - **Continents** — a channel split through the board: two landmasses, each with
+    its own coast and port economy
+  - **Corridor-flood** — sea fills the corridor's isthmus passage, inverting the
+    hold-the-isthmus game into a naval one: the halves connect by ship via ports,
+    not by walking, and the lose-your-last-port rule gets real teeth
+  No new rules beyond sea placement — the existing coastal-port, naval-invasion,
+  and depredation rules do the work; the geography *is* the mechanic
 - Build chain: **farm → manor → castle** (×1 / ×2 / ×3 production on matching rolls)
 - 104-card deck — resource gains, crusades, plagues, spy networks,
   mercenary companies (and the bandit they move), harvests, famines, relic hunts,
