@@ -1,4 +1,4 @@
-import { HEX_SIZE, hexPoints, hexToPixel } from '../board';
+import { HEX_SIZE, hexToPixel } from '../board';
 import type { Tile } from '../types';
 import { coordKey } from '../types';
 import { garrisonOf } from '../rules';
@@ -10,6 +10,7 @@ const TILE_ART: Record<string, string> = {
   mine: `${import.meta.env.BASE_URL}assets/tiles/mine.png`,
   pasture: `${import.meta.env.BASE_URL}assets/tiles/pasture.png`,
   desert: `${import.meta.env.BASE_URL}assets/tiles/desert.png`,
+  sea: `${import.meta.env.BASE_URL}assets/tiles/sea.png`,
 };
 
 const BUILDING_SPRITE: Record<string, Record<string, string>> = {
@@ -58,19 +59,14 @@ export function HexBoard({ tiles, selectable = false, highlight, targets, onTile
             transform={`translate(${x.toFixed(2)} ${y.toFixed(2)})`}
             onClick={() => onTileClick?.(key)}
           >
-            {tile.province === 'sea' ? (
-              // No tile art for water — paint the hex instead of leaving a hole in the board.
-              <polygon points={hexPoints()} className="hex-sea" />
-            ) : (
-              <image
-                href={TILE_ART[tile.province]}
-                x={(-Math.sqrt(3) / 2) * HEX_SIZE}
-                y={-HEX_SIZE}
-                width={Math.sqrt(3) * HEX_SIZE}
-                height={2 * HEX_SIZE}
-                preserveAspectRatio="none"
-              />
-            )}
+            <image
+              href={TILE_ART[tile.province]}
+              x={(-Math.sqrt(3) / 2) * HEX_SIZE}
+              y={-HEX_SIZE}
+              width={Math.sqrt(3) * HEX_SIZE}
+              height={2 * HEX_SIZE}
+              preserveAspectRatio="none"
+            />
             {tile.numberToken !== null && (
               <g className="token">
                 <circle cy={-HEX_SIZE + 22} r={14} />
