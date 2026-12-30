@@ -19,6 +19,11 @@ const BUILDING_SPRITE: Record<string, Record<string, string>> = {
   castle: { human: `${import.meta.env.BASE_URL}assets/buildings/castle-human.png`, ai: `${import.meta.env.BASE_URL}assets/buildings/castle-ai.png` },
 };
 
+const PORT_SPRITE: Record<string, string> = {
+  human: `${import.meta.env.BASE_URL}assets/buildings/port-human.png`,
+  ai: `${import.meta.env.BASE_URL}assets/buildings/port-ai.png`,
+};
+
 interface HexBoardProps {
   tiles: Tile[];
   selectable?: boolean;
@@ -112,16 +117,16 @@ export function HexBoard({ tiles, selectable = false, highlight, targets, onTile
               </g>
             )}
             {tile.port && (
-              // Port marker: an anchor badge in the bottom-left corner, mirroring the
-              // garrison badge's bottom-right spot, tinted by the port's owner. Placeholder
-              // art — real dock sprites are a separate bead.
-              <g
-                className={`port port--${tile.port}`}
-                transform={`translate(${-(Math.sqrt(3) / 2) * HEX_SIZE + 16} ${HEX_SIZE - 20})`}
-              >
-                <circle r={10} />
-                <text dominantBaseline="central" textAnchor="middle">⚓</text>
-              </g>
+              // Port sprite: isometric harbor building, same 48px footprint as the farm/
+              // manor/castle building sprites, anchored bottom-left of the hex.
+              <image
+                href={PORT_SPRITE[tile.port]}
+                x={-(Math.sqrt(3) / 2) * HEX_SIZE}
+                y={HEX_SIZE - 48}
+                width={48}
+                height={48}
+                preserveAspectRatio="xMidYMid meet"
+              />
             )}
           </g>
         );

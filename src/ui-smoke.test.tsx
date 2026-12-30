@@ -55,7 +55,7 @@ describe('UI smoke', () => {
     expect(html).toContain('navy reserve'); // the stat's tooltip
   });
 
-  it('HexBoard draws the port anchors and the pirate skull', () => {
+  it('HexBoard draws the port sprites and the pirate skull', () => {
     const base = fullSetup();
     const humanKey = coordKey(base.board.find((t) => t.building?.owner === 'human')!.coord);
     const aiKey = coordKey(base.board.find((t) => t.building?.owner === 'ai')!.coord);
@@ -71,9 +71,8 @@ describe('UI smoke', () => {
       }),
     };
     const html = renderToStaticMarkup(<HexBoard tiles={s.board} />);
-    expect(html).toContain('port--human'); // the human's anchor badge
-    expect(html).toContain('port--ai'); // the AI's anchor badge
-    expect(html).toContain('⚓'); // the anchor glyph
+    expect(html).toContain('port-human.png'); // the human's harbor sprite
+    expect(html).toContain('port-ai.png'); // the AI's harbor sprite
     expect(html).toContain('class="pirate"'); // the skull marker (milestone 3)
     expect(html).toContain('☠');
   });
