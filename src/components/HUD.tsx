@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { BoardVariant, BuildingType, GameState, PlayerState, Resource } from '../types';
-import { VARIANTS } from '../board';
+import type { BoardVariant, BuildingType, GameState, PlayerState, Resource, SeaMode } from '../types';
+import { SEA_MODES, VARIANTS } from '../board';
 import { BANK_RATE, BUILDING_COSTS, ORDERS_PER_TURN, RESOURCE_ART, VICTORY_POINTS } from '../types';
 import { PRODUCTION, isDepredated, victoryPoints } from '../rules';
 import { Avatar } from './Avatar';
@@ -65,7 +65,7 @@ function PlayerPanel({ state, player }: { state: GameState; player: PlayerState 
 interface HUDProps {
   state: GameState;
   rolling: boolean;
-  onNewGame: (variant: BoardVariant) => void;
+  onNewGame: (variant: BoardVariant, seaMode: SeaMode) => void;
   onRoll: () => void;
   onEndTurn: () => void;
 }
@@ -127,11 +127,12 @@ const costText = (b: BuildingType) =>
     .map(([r, n]) => `${n} ${r}`)
     .join(' + ');
 
-function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: BoardVariant) => void }) {
+function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: BoardVariant, seaMode: SeaMode) => void }) {
   const [open, setOpen] = useState(false);
   const [howto, setHowto] = useState(false);
   const [log, setLog] = useState(false);
   const [variant, setVariant] = useState<BoardVariant>(state.variant);
+  const [seaMode, setSeaMode] = useState<SeaMode>(state.seaMode);
   const recent = [...state.log].slice(-8).reverse();
 
   return (
@@ -164,7 +165,24 @@ function HUDMenu({ state, onNewGame }: { state: GameState; onNewGame: (variant: 
               ))}
             </div>
           </div>
-          <button type="button" className="hud__menu__item" role="menuitem" onClick={() => { setOpen(false); onNewGame(variant); }}>
+          <div className="hud__menu__item hud__menu__variant" role="menuitem">
+            <span className="hud__menu__label">Sea</span>
+            <div className="hud__menu__choices">
+              {SEA_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={`hud__menu__choice${seaMode === m.id ? ' hud__menu__choice--on' : ''}`}
+                  aria-pressed={seaMode === m.id}
+                  title={m.blurb}
+                  onClick={() => setSeaMode(m.id)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button type="button" className="hud__menu__item" role="menuitem" onClick={() => { setOpen(false); onNewGame(variant, seaMode); }}>
             New game
           </button>
           <button

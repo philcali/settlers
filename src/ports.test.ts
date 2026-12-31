@@ -40,7 +40,7 @@ const firstCoastalKey = (s: GameState): string =>
 
 /** Count connected components over the non-sea tiles of a variant's shape. */
 const landComponents = (variant: BoardVariant): number => {
-  const seas = new Set(variantSeas(variant).map(coordKey));
+  const seas = new Set(variantSeas(variantCoords(variant), variant, 'island').map(coordKey));
   const land = new Set(variantCoords(variant).map(coordKey).filter((k) => !seas.has(k)));
   const seen = new Set<string>();
   let n = 0;
@@ -63,15 +63,15 @@ const landComponents = (variant: BoardVariant): number => {
 
 describe('sea tile generation', () => {
   it('floods every other boundary tile, on each variant', () => {
-    expect(variantSeas('classic')).toHaveLength(6);
-    expect(variantSeas('large')).toHaveLength(9);
-    expect(variantSeas('corridor')).toHaveLength(5);
+    expect(variantSeas(variantCoords('classic'), 'classic', 'island')).toHaveLength(6);
+    expect(variantSeas(variantCoords('large'), 'large', 'island')).toHaveLength(9);
+    expect(variantSeas(variantCoords('corridor'), 'corridor', 'island')).toHaveLength(5);
   });
 
   it('never places two sea tiles side by side, on any shape', () => {
     for (const v of VARIANTS) {
-      const seas = new Set(variantSeas(v).map(coordKey));
-      for (const c of variantSeas(v)) {
+      const seas = new Set(variantSeas(variantCoords(v), v, 'island').map(coordKey));
+      for (const c of variantSeas(variantCoords(v), v, 'island')) {
         for (const n of neighbors(c)) {
           expect(seas.has(coordKey(n)), `${v}: sea at ${coordKey(c)} touches sea at ${coordKey(n)}`).toBe(false);
         }
@@ -87,10 +87,10 @@ describe('sea tile generation', () => {
 
   it('marks exactly the variantSeas coords as sea, with no token, bandit, or port', () => {
     for (const v of VARIANTS) {
-      const board = generateBoard(v, mulberry32(5));
+      const board = generateBoard(v, 'island', mulberry32(5));
       expect(board).toHaveLength(variantCoords(v).length);
       const seaKeys = new Set(board.filter((t) => t.province === 'sea').map((t) => coordKey(t.coord)));
-      expect(seaKeys, v).toEqual(new Set(variantSeas(v).map(coordKey)));
+      expect(seaKeys, v).toEqual(new Set(variantSeas(variantCoords(v), v, 'island').map(coordKey)));
       for (const t of board) {
         if (t.province !== 'sea') continue;
         expect(t.numberToken).toBeNull();
@@ -103,7 +103,7 @@ describe('sea tile generation', () => {
 
   it('leaves every sea tile ringed by land, so the coast is never empty', () => {
     for (const v of VARIANTS) {
-      const board = generateBoard(v, mulberry32(11));
+      const board = generateBoard(v, 'island', mulberry32(11));
       const coastal = board.filter((t) => t.province !== 'sea' && isCoastalTile(board, t));
       expect(coastal.length, v).toBeGreaterThan(0);
       for (const t of coastal) expect(isCoastalTile(board, t), v).toBe(true);
@@ -122,7 +122,7 @@ describe('isCoastalTile', () => {
   });
 
   it('treats a generated board the same way: sea is never coastal, shore land always is', () => {
-    const board = generateBoard('classic', mulberry32(42));
+    const board = generateBoard('classic', 'island', mulberry32(42));
     for (const t of board) {
       if (t.province === 'sea') {
         expect(isCoastalTile(board, t)).toBe(false);
@@ -140,7 +140,7 @@ describe('canBuildPort', () => {
   it('allows a port on a coastal tile the player can afford, while playing', () => {
     const s = synthState();
     expect(canBuildPort(s, 'human', '0,0')).toBe(true);
-    const generated = fullSetup();
+    const generated = fullSetup(7, 'classic', 'island'); // coastal ground to build on
     expect(canBuildPort(generated, 'human', firstCoastalKey(generated))).toBe(true);
   });
 
@@ -175,7 +175,7 @@ describe('canBuildPort', () => {
 
 describe('BUILD_PORT', () => {
   it('pays PORT_COST, spends one order, and marks the tile', () => {
-    const s = fullSetup(); // starter bundle: wood 2, stone 1 — enough for a port
+    const s = fullSetup(7, 'classic', 'island'); // starter bundle: wood 2, stone 1 — enough for a port
     const key = firstCoastalKey(s);
     const vpBefore = victoryPoints(s.board, 'human');
     const after = reduce(s, { type: 'BUILD_PORT', player: 'human', tileKey: key });
@@ -189,7 +189,7 @@ describe('BUILD_PORT', () => {
   });
 
   it('refuses off turn, on illegal tiles, and once the budget is spent', () => {
-    const s = fullSetup();
+    const s = fullSetup(7, 'classic', 'island'); // has a sea tile to refuse a port on
     const key = firstCoastalKey(s);
     expect(reduce(s, { type: 'BUILD_PORT', player: 'ai', tileKey: key })).toBe(s); // off turn
     const seaKey = coordKey(s.board.find((t) => t.province === 'sea')!.coord);
@@ -203,7 +203,7 @@ describe('BUILD_PORT', () => {
   });
 
   it('lets the AI build a port on its turn, at the same cost', () => {
-    const s = { ...fullSetup(), currentPlayer: 'ai' as const };
+    const s = { ...fullSetup(7, 'classic', 'island'), currentPlayer: 'ai' as const };
     const key = firstCoastalKey(s);
     const after = reduce(s, { type: 'BUILD_PORT', player: 'ai', tileKey: key });
     expect(after).not.toBe(s);

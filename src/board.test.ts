@@ -54,7 +54,7 @@ describe('neighbors', () => {
 
 describe('generateBoard', () => {
   it('places desert in the center, floods a checkered sea fringe, and uses the full province pool', () => {
-    const board = generateBoard('classic', mulberry32(42));
+    const board = generateBoard('classic', 'island', mulberry32(42));
     expect(board).toHaveLength(19);
     expect(board.find((t) => t.coord.q === 0 && t.coord.r === 0)?.province).toBe('desert');
     const counts = new Map<string, number>();
@@ -70,7 +70,7 @@ describe('generateBoard', () => {
   });
 
   it('gives every productive tile a number token, with no adjacent 6/8', () => {
-    const board = generateBoard('classic', mulberry32(7));
+    const board = generateBoard('classic', 'island', mulberry32(7));
     const productive = board.filter((t) => t.province !== 'desert' && t.province !== 'sea');
     expect(productive).toHaveLength(12);
     for (const t of productive) expect(t.numberToken).not.toBeNull();
@@ -89,7 +89,7 @@ describe('generateBoard', () => {
   });
 
   it('is deterministic for a given seed', () => {
-    expect(generateBoard('classic', mulberry32(123))).toEqual(generateBoard('classic', mulberry32(123)));
+    expect(generateBoard('classic', 'island', mulberry32(123))).toEqual(generateBoard('classic', 'island', mulberry32(123)));
   });
 });
 
@@ -133,7 +133,7 @@ describe('board variants', () => {
 
   it('scales provinces and tokens to the board, keeping every province in play', () => {
     for (const v of ['classic', 'large', 'corridor'] as BoardVariant[]) {
-      const board = generateBoard(v, mulberry32(5));
+      const board = generateBoard(v, 'island', mulberry32(5));
       expect(board).toHaveLength(variantCoords(v).length);
       const counts = new Map<string, number>();
       for (const t of board) counts.set(t.province, (counts.get(t.province) ?? 0) + 1);
@@ -150,7 +150,7 @@ describe('board variants', () => {
 
   it('never places two 6/8 tokens side by side, on any shape', () => {
     for (const v of ['classic', 'large', 'corridor'] as BoardVariant[]) {
-      const board = generateBoard(v, mulberry32(9));
+      const board = generateBoard(v, 'island', mulberry32(9));
       const byKey = new Map(board.map((t) => [coordKey(t.coord), t]));
       for (const t of board) {
         if (t.numberToken !== 6 && t.numberToken !== 8) continue;

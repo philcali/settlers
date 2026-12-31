@@ -7,6 +7,7 @@ import type {
   PlayerId,
   PlayerState,
   Resource,
+  SeaMode,
   Tile,
   TradeOffer,
 } from './types';
@@ -107,9 +108,9 @@ function consumeStaged(board: Tile[], player: PlayerId, aroundKey: string, n: nu
 const seaClosedNote = (victim: PlayerId): string =>
   victim === 'human' ? 'The sea is closed to you — no ports left.' : 'The sea is closed to the AI — no ports left.';
 
-export function createGame(seed: number, variant: BoardVariant = 'classic'): GameState {
+export function createGame(seed: number, variant: BoardVariant = 'classic', seaMode: SeaMode = 'none'): GameState {
   const rng = mulberry32(seed);
-  const board = generateBoard(variant, rng).map((t) => (t.province === 'desert' ? { ...t, hasBandit: true } : t));
+  const board = generateBoard(variant, seaMode, rng).map((t) => (t.province === 'desert' ? { ...t, hasBandit: true } : t));
   const empty = (): Record<Resource, number> => ({ wood: 0, stone: 0, grain: 0, ore: 0, livestock: 0 });
   return {
     phase: 'setup',
@@ -137,6 +138,7 @@ export function createGame(seed: number, variant: BoardVariant = 'classic'): Gam
     aiInvaded: false,
     ordersLeft: { human: ORDERS_PER_TURN, ai: ORDERS_PER_TURN },
     variant,
+    seaMode,
     grudge: 0,
   };
 }
@@ -202,7 +204,7 @@ function placeBuilding(
 export function reduce(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case 'NEW_GAME':
-      return createGame(action.seed, action.variant ?? 'classic');
+      return createGame(action.seed, action.variant ?? 'classic', action.seaMode ?? 'none');
 
     case 'PLACE_BUILDING': {
       const { player, tileKey } = action;

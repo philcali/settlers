@@ -17,7 +17,7 @@ Play it: **https://philcali.github.io/settlers/** (or run locally — see below)
   - **Large** — 37 tiles: more room, but the far side stays quiet for longer
   - **Corridor** — 15 tiles: two rooms joined by a single-file passage. The isthmus
     is the only route between them, so holding it *is* the game
-- **Sea-faring options** *(designed 2026-12-30, not yet built)* — a second picker
+- **Sea-faring options** — a second picker
   row underneath the shape selection; sea is an additive layer, never a shape of
   its own. The land-only shapes carry **no sea at all** — the always-on checkered
   fringe goes away; water exists only when the player picks a sea mode. Three modes:

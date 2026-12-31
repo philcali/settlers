@@ -1,10 +1,10 @@
 import { createGame, reduce } from './game';
 import { coordKey } from './types';
-import type { GameState } from './types';
+import type { BoardVariant, GameState, SeaMode } from './types';
 
 /** Play through the 4 setup placements and return the state in the 'playing' phase. */
-export function fullSetup(seed = 7): GameState {
-  const s = createGame(seed);
+export function fullSetup(seed = 7, variant: BoardVariant = 'classic', seaMode: SeaMode = 'none'): GameState {
+  const s = createGame(seed, variant, seaMode);
   const empties = s.board
     .filter((t) => !t.building && t.province !== 'desert' && t.province !== 'sea')
     .map((t) => coordKey(t.coord));

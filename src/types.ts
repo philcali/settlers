@@ -13,6 +13,12 @@ export type PlayerId = 'human' | 'ai';
  * coords, not just a different count — see `variantCoords` in board.ts.
  */
 export type BoardVariant = 'classic' | 'large' | 'corridor';
+/**
+ * Sea-faring layer chosen alongside the shape: how much water the board carries,
+ * if any. The shapes stay land-only — sea is an additive layer on top, placed by
+ * `variantSeas` in board.ts. 'none' is the default: no water at all.
+ */
+export type SeaMode = 'none' | 'island' | 'continents' | 'corridor-flood';
 export type GamePhase = 'setup' | 'playing' | 'ended';
 export type TurnPhase = 'draw' | 'play' | 'build' | 'roll';
 
@@ -175,6 +181,8 @@ export interface GameState {
   ordersLeft: Record<PlayerId, number>;
   /** The board shape this match is playing on. */
   variant: BoardVariant;
+  /** The sea-faring layer this match is playing on (see `variantSeas`). */
+  seaMode: SeaMode;
   /**
    * Grudge: how much the AI remembers being wronged by the human. One axis, no
    * decay — +1 per slight (failed invasion against the AI, a trade refusal, the
@@ -192,7 +200,7 @@ export interface GameState {
 export type WarMode = 'invade' | 'deploy' | 'onslaught' | 'naval-invade' | 'build-port' | 'stage-ship';
 
 export type GameAction =
-  | { type: 'NEW_GAME'; seed: number; variant?: BoardVariant }
+  | { type: 'NEW_GAME'; seed: number; variant?: BoardVariant; seaMode?: SeaMode }
   | { type: 'PLACE_BUILDING'; player: PlayerId; tileKey: string }
   | { type: 'ADD_RESOURCES'; player: PlayerId; resources: Partial<Record<Resource, number>> }
   | { type: 'REMOVE_RESOURCES'; player: PlayerId; resources: Partial<Record<Resource, number>> }

@@ -45,8 +45,8 @@ describe('UI smoke', () => {
   });
 
   it('HUD shows the ship count and the pirate warning for a depredated player', () => {
-    // fullSetup(7): both players hold coastal farms and no port — depredated.
-    const s = fullSetup();
+    // fullSetup(7) with the Island sea layer: both players hold coastal farms and no port — depredated.
+    const s = fullSetup(7, 'classic', 'island');
     const html = renderToStaticMarkup(
       <HUD state={s} rolling={false} onNewGame={noop} onRoll={noop} onEndTurn={noop} />,
     );
@@ -56,7 +56,7 @@ describe('UI smoke', () => {
   });
 
   it('HexBoard draws the port sprites and the pirate skull', () => {
-    const base = fullSetup();
+    const base = fullSetup(7, 'classic', 'island');
     const humanKey = coordKey(base.board.find((t) => t.building?.owner === 'human')!.coord);
     const aiKey = coordKey(base.board.find((t) => t.building?.owner === 'ai')!.coord);
     const seaKey = coordKey(base.board.find((t) => t.province === 'sea')!.coord);

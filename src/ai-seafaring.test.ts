@@ -126,11 +126,11 @@ describe('RECRUIT ship', () => {
 
 describe('AI seafaring policy', () => {
   it('aiWantsPort names a legal coastal tile when the purse allows, and null when it does not', () => {
-    const s = aiTurn(aiRes(fullSetup(), { wood: 1, stone: 1, grain: 0, ore: 0, livestock: 0 }));
+    const s = aiTurn(aiRes(fullSetup(7, 'classic', 'island'), { wood: 1, stone: 1, grain: 0, ore: 0, livestock: 0 }));
     const key = aiWantsPort(s);
     expect(key).not.toBeNull();
     expect(canBuildPort(s, 'ai', key!)).toBe(true);
-    expect(aiWantsPort(zeroed(aiTurn(fullSetup())))).toBeNull(); // can't pay
+    expect(aiWantsPort(zeroed(aiTurn(fullSetup(7, 'classic', 'island'))))).toBeNull(); // can't pay
   });
 
   it('aiWantsShip follows the recruit calculus: cost, a wharf, and a flat navy cap', () => {
@@ -242,7 +242,7 @@ describe('aiDecide — the sea theater', () => {
     // The AI holds coastal farms but no port (depredated), and its purse can no
     // longer afford any building: a farm needs 2 wood, a manor 3 stone — but a
     // port needs only 1 wood + 1 stone. The port is the depredation valve.
-    const s = aiTurn(aiRes(fullSetup(), { wood: 1, stone: 1, grain: 0, ore: 0, livestock: 0 }));
+    const s = aiTurn(aiRes(fullSetup(7, 'classic', 'island'), { wood: 1, stone: 1, grain: 0, ore: 0, livestock: 0 }));
     expect(isDepredated(s, 'ai')).toBe(true); // coastal holdings, no port
     const a = aiDecide(s);
     expect(a?.type).toBe('BUILD_PORT');
@@ -439,7 +439,7 @@ describe('seeded games: the AI plays the sea legally', () => {
   /** Play one game to completion (or the action cap) with a deterministic dice stream. */
   const play = (seed: number, cap = 3000): { s: GameState; illegal: string[]; sea: Record<string, number> } => {
     const rng = mulberry32(seed);
-    let s = createGame(seed);
+    let s = createGame(seed, 'classic', 'island'); // the sea theater needs water to play on
     while (s.phase === 'setup') {
       const spot = s.board.find((t) => !t.building && t.province !== 'desert' && t.province !== 'sea')!;
       s = reduce(s, { type: 'PLACE_BUILDING', player: s.currentPlayer, tileKey: coordKey(spot.coord) });
